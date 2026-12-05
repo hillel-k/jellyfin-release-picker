@@ -31,6 +31,10 @@ jobs:
           npm install --no-save playwright@1
           npx playwright install --with-deps chromium
           node test/e2e.js
+      - uses: actions/upload-artifact@v4
+        with:
+          name: preview
+          path: preview/
       - if: failure()
         run: docker logs jellyfin 2>&1 | tail -100
 

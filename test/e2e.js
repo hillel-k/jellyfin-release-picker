@@ -23,6 +23,32 @@ async function ok(method, path, body) {
   return r.data;
 }
 
+// Screenshots of the real Jellyfin UI, with made-up search and release data.
+async function preview(page, ui) {
+  const json = data => route => route.fulfill({ contentType: 'application/json', body: JSON.stringify(data) });
+  const release = (title, quality, gb, seeders, score, rejections = []) => ({
+    guid: title, indexerId: 1, title, size: gb * 1073741824, indexer: 'Example Indexer', protocol: 'torrent', seeders,
+    age: 12, customFormatScore: score, languages: [{ name: 'English' }], quality: { quality: { name: quality } },
+    rejected: rejections.length > 0, rejections
+  });
+  await page.route('**/ReleasePicker/Search*', json([
+    { tmdbId: 42, title: 'Example Movie', year: 2020, overview: 'A made-up film used only to preview this page.' },
+    { tmdbId: 43, title: 'Example Movie Returns', year: 2023, overview: 'The made-up sequel.', hasFile: true }]));
+  await page.route('**/ReleasePicker/Releases*', json([
+    release('Example.Movie.2020.2160p.WEB-DL.HEVC-GROUP', 'WEBDL-2160p', 18.4, 54, 120),
+    release('Example.Movie.2020.1080p.BluRay.x264-GROUP', 'Bluray-1080p', 9.7, 132, 80),
+    release('Example.Movie.2020.720p.HDTV.x264-OTHER', 'HDTV-720p', 3.1, 4, 0, ['Quality not wanted in profile'])]));
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.reload();
+  await ui.locator('.rp-term').fill('Example Movie');
+  await ui.locator('.rp-term').press('Enter');
+  await ui.getByText('Example Movie Returns').waitFor();
+  await page.screenshot({ path: 'preview/1-search.png' });
+  await ui.locator('.rp-choose').first().click();
+  await ui.getByText('3 releases.').waitFor();
+  await page.screenshot({ path: 'preview/2-releases.png' });
+}
+
 (async () => {
   for (let i = 0; ; i++) {
     const r = await call('GET', '/Startup/Configuration').catch(() => null);
@@ -85,6 +111,7 @@ async function ok(method, path, body) {
     await ui.getByText('Sent to download client').waitFor();
     await ui.locator('.rp-grab').nth(1).click();
     await ui.getByText('Release not in cache').waitFor();
+    await preview(page, ui);
   } catch (e) {
     console.log('URL', page.url(), 'ERRORS', errors);
     console.log(await page.evaluate(() => ({
