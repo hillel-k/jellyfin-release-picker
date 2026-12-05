@@ -1,5 +1,9 @@
 name: build
-on: [push, workflow_dispatch]
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
@@ -27,5 +31,43 @@ jobs:
           npm install --no-save playwright@1
           npx playwright install --with-deps chromium
           node test/e2e.js
+      - if: failure()
+        run: docker logs jellyfin 2>&1 | tail -100
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: ReleasePicker_1.0.0.0
+          path: plugin
+      - name: Publish release with plugin repository manifest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          zip -j ReleasePicker_1.0.0.0.zip plugin/Jellyfin.Plugin.ReleasePicker.dll
+          sum=$(md5sum ReleasePicker_1.0.0.0.zip | cut -d' ' -f1)
+          jq -n --arg sum "$sum" --arg now "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            --arg url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME/ReleasePicker_1.0.0.0.zip" \
+            '[{guid: "7b0f5c1e-3a52-4d8e-9c6a-2f4b8e1d9a37", name: "Release Picker",
+               overview: "Choose which release Radarr downloads",
+               description: "Search a movie, add it to Radarr, choose the release and download it. Admins only.",
+               owner: "hillel-k", category: "General",
+               versions: [{version: "1.0.0.0", changelog: "First release", targetAbi: "12.0.0.0",
+                           sourceUrl: $url, checksum: $sum, timestamp: $now}]}]' > manifest.json
+          gh release create "$GITHUB_REF_NAME" ReleasePicker_1.0.0.0.zip manifest.json \
+            --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --notes "For Jellyfin 12."
+
+  verify-install:
+    needs: release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker run -d --name jellyfin --network host jellyfin/jellyfin:12.4
+      - run: node test/install.js
       - if: failure()
         run: docker logs jellyfin 2>&1 | tail -100
