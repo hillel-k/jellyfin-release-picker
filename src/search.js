@@ -100,7 +100,7 @@
     '.rp-card-row{display:flex;gap:1em;align-items:flex-start;padding:.8em 0;border-bottom:1px solid rgba(128,128,128,.22)}',
     '.rp-card-row img{width:4.5em;border-radius:.3em}.rp-card-row progress{width:min(28em,100%);height:.6em}',
     '.rp-nav{display:inline-flex;align-items:center;gap:.35em;color:inherit;text-decoration:none;cursor:pointer}',
-    '@media (max-width:600px){.rp-box.dialog{width:100vw;height:100dvh;border-radius:0}.rp-release{flex-wrap:wrap}.rp-release .raised{width:100%;min-height:44px}.rp-head p{display:none}}'
+    '@media (max-width:600px){.rp-box.dialog{width:100vw;height:100dvh;border-radius:0}.rp-release{flex-wrap:wrap}.rp-release .raised{width:100%;min-height:44px}.rp-head p{display:none}.rp-head .rp-bar{flex-wrap:nowrap;overflow-x:auto;padding-bottom:.3em}.rp-head .rp-bar>*{flex:0 0 auto}.rp-head .rp-bar .raised{padding:.4em .8em}.rp-head h2{font-size:1.2em}}'
   ].join(''), document.head);
   css.setAttribute('data-rp', '1');
 
