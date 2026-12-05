@@ -26,7 +26,7 @@ async function ok(method, path, body) {
 // The release picker on Jellyfin's own search page, reached by typing like a user.
 async function searchPage(page) {
   const html = await (await fetch(base + '/web/')).text();
-  assert(/ReleasePicker\/search\.js\?v=1\.5\.0\.0/.test(html), 'versioned script must be injected into index.html');
+  assert(/ReleasePicker\/search\.js\?v=1\.6\.0\.0/.test(html), 'versioned script must be injected into index.html');
   const script = await fetch(base + '/ReleasePicker/search.js');
   assert.strictEqual(script.headers.get('cache-control'), 'no-cache');
   await page.evaluate(() => { location.hash = '#/search'; });
@@ -95,6 +95,8 @@ async function requestsPage(page) {
   }
   await requests.locator('.rr-item img.rp-poster').waitFor();
   // Retrying searches straight away and marks the release that already failed.
+  assert.strictEqual(await requests.locator('.rr-tile:not([disabled])').count(), 1, 'summary counts the one failed request');
+  assert.strictEqual(await requests.locator('.rr-film').count(), 1, 'history grouped by film');
   await requests.locator('.rr-retry').click();
   const retry = page.locator('.rp-dialog');
   await retry.locator('.rp-release', { hasText: 'Already failed' }).waitFor();

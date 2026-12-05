@@ -127,6 +127,28 @@
     '.rp-card-row{display:flex;gap:1em;align-items:flex-start;padding:.8em 0;border-bottom:1px solid rgba(128,128,128,.22)}',
     '.rp-poster{width:4.5em;border-radius:.3em;flex:0 0 auto}.rp-head .rp-poster{width:5.5em;margin-right:1em}.rp-card-row progress{width:min(28em,100%);height:.6em}',
     '[data-problems]::after{content:attr(data-problems);background:#d9453d;color:#fff;border-radius:1em;padding:0 .4em;margin-left:.2em;font-size:.75em;line-height:1.5}',
+    '.rr-wrap{max-width:68em;margin:0 auto}',
+    '.rr-top{display:flex;flex-wrap:wrap;gap:.8em;align-items:center}.rr-top h1{margin:0;flex:1}',
+    '.rr-summary{display:flex;flex-wrap:wrap;gap:.6em;margin:1em 0 .4em}',
+    '.rr-tile{flex:1 1 9em;font:inherit;color:inherit;text-align:left;cursor:pointer;background:rgba(128,128,128,.12);border:0;border-top:3px solid var(--tone);border-radius:.5em;padding:.6em .9em}',
+    '.rr-tile strong{display:block;font-size:1.7em;line-height:1.2}.rr-tile span{font-size:.85em;opacity:.75}.rr-tile:disabled{opacity:.4;cursor:default}',
+    '.rr-section{margin-top:1.8em}.rr-section>h2{display:flex;align-items:center;gap:.5em;font-size:1.15em;font-weight:600;margin:0 0 .6em}',
+    '.rr-section>h2::before{content:"";width:.7em;height:.7em;border-radius:50%;background:var(--tone)}',
+    '.rr-item{display:flex;gap:1.1em;background:rgba(128,128,128,.1);border-left:4px solid var(--tone);border-radius:.6em;padding:1em;margin-bottom:.7em}',
+    '.rr-item .rp-poster{width:5.5em;align-self:flex-start}',
+    '.rr-title{font-size:1.25em;font-weight:700;line-height:1.25}.rr-title small{font-weight:400;opacity:.6}',
+    '.rr-state{display:inline-block;margin:.45em 0;padding:.15em .7em;border-radius:1em;font-size:.9em;font-weight:600;background:rgba(128,128,128,.2);box-shadow:inset 0 0 0 1px var(--tone)}',
+    '.rr-item progress{display:block;width:100%;height:.7em;accent-color:var(--tone);margin:.2em 0 .5em}',
+    '.rr-error{background:rgba(217,69,61,.16);border-radius:.4em;padding:.5em .8em;margin:.3em 0}',
+    '.rr-meta{font-size:.82em;opacity:.55;overflow-wrap:anywhere}',
+    '.rr-actions{display:flex;flex-wrap:wrap;gap:.5em;align-items:center;margin-top:.8em}.rr-actions .raised{margin:0}',
+    '.rr-quiet{font:inherit;font-size:.88em;color:inherit;opacity:.7;background:none;border:0;padding:.5em .4em;cursor:pointer;text-decoration:underline}',
+    '.rr-quiet.rr-danger{color:#f47067;opacity:.9}.rr-quiet.rr-remove{color:inherit;opacity:.7}.rr-spacer{flex:1}',
+    '.rr-historybox{margin-top:2.2em;border-top:1px solid rgba(128,128,128,.3);padding-top:.8em}.rr-historybox>summary{font-size:1.15em;font-weight:600;cursor:pointer}',
+    '.rr-film{display:flex;gap:.9em;padding:.8em 0;border-bottom:1px solid rgba(128,128,128,.18)}.rr-film .rp-poster{width:2.8em;align-self:flex-start}',
+    '.rr-event{display:flex;gap:.6em;align-items:baseline;font-size:.9em;margin-top:.25em}.rr-event time{flex:0 0 9.5em;opacity:.55}',
+    '.rr-event b{font-weight:600;color:var(--tone)}',
+    '@media (max-width:600px){.rr-item{gap:.8em;padding:.8em}.rr-item .rp-poster{width:3.6em}.rr-event{flex-wrap:wrap;gap:0 .6em}.rr-event time{flex-basis:100%}}',
     '.rp-nav{display:inline-flex;align-items:center;gap:.35em;color:inherit;text-decoration:none;cursor:pointer}',
     '@media (max-width:600px){.rp-box.dialog{width:100vw;height:100dvh;border-radius:0}.rp-release{flex-wrap:wrap}.rp-release .raised{width:100%;min-height:44px}.rp-head p{display:none}.rp-head .rp-poster{width:3em;margin-right:.7em}.rp-head .rp-bar{flex-wrap:nowrap;overflow-x:auto;padding-bottom:.3em}.rp-head .rp-bar>*{flex:0 0 auto}.rp-head .rp-bar .raised{padding:.4em .8em}.rp-head h2{font-size:1.2em}}'
   ].join(''), document.head);
@@ -536,6 +558,8 @@
   /* ---------- Requests view, inside the normal Jellyfin layout ---------- */
 
   var view = null;
+  var TONES = { attention: '#f47067', progress: '#00a4dc', waiting: '#e3b341', done: '#57ab5a' };
+  var EVENT_TONES = { grabbed: '#00a4dc', imported: '#57ab5a', downloadFailed: '#f47067', ignored: '#e3b341', deleted: '#e3b341' };
   var GROUPS = [['attention', ['attention', 'downloadFailed', 'lost']], ['progress', ['sent', 'downloading', 'queued', 'paused', 'importing']], ['waiting', ['waiting']], ['done', ['downloaded']]];
 
   function closeView() {
@@ -550,20 +574,22 @@
     node.id = 'rpRequests';
     var color = getComputedStyle(document.body).backgroundColor;
     node.style.background = !color || color === 'rgba(0, 0, 0, 0)' ? '#101010' : color;
-    var head = el('div', null, node, 'flex align-items-center');
-    el('h1', t('requests'), head).style.cssText = 'margin:0;flex:1';
-    var updated = el('span', '', head, 'fieldDescription');
-    button(t('refresh'), head, function () { load(true); }, 'rp-refresh').style.marginLeft = '1em';
-    var status = el('div', '', node, 'fieldDescription rr-status');
+    var wrap = el('div', null, node, 'rr-wrap');
+    var head = el('div', null, wrap, 'rr-top');
+    el('h1', t('requests'), head);
+    var updated = el('span', '', head, 'rr-meta');
+    button(t('refresh'), head, function () { load(true); }, 'rp-refresh').style.margin = '0';
+    var summary = el('div', null, wrap, 'rr-summary');
+    var status = el('div', '', wrap, 'fieldDescription rr-status');
     status.setAttribute('role', 'status');
-    var actionStatus = el('div', '', node, 'rr-action');
+    var actionStatus = el('div', '', wrap, 'rr-action');
     actionStatus.setAttribute('role', 'alert');
     actionStatus.style.color = '#f47067';
-    radarrWarnings(node);
-    var groups = el('div', null, node);
-    var historyBox = el('details', null, node);
+    radarrWarnings(wrap);
+    var groups = el('div', null, wrap);
+    var historyBox = el('details', null, wrap, 'rr-historybox');
     historyBox.open = true;
-    el('summary', t('history'), historyBox).style.cssText = 'font-size:1.3em;cursor:pointer;margin:1.2em 0 .4em';
+    el('summary', t('history'), historyBox);
     var history = el('div', null, historyBox, 'rr-history');
     var loading = false, again = false, ticks = 0, signature = '', historySignature = '', live = {};
     var state = view = { node: node };
@@ -587,15 +613,30 @@
         if (view !== state || JSON.stringify(events) === historySignature) return;
         historySignature = JSON.stringify(events);
         history.textContent = events.length ? '' : t('noHistory');
+        // One block per film, newest first, so repeated events do not repeat the title and poster.
+        var films = [], byFilm = {};
         events.forEach(function (event) {
-          var row = el('div', null, history, 'rp-card-row');
-          poster(event.poster, row);
-          var body = el('div', null, row, 'rp-main');
-          el('div', event.title + ' · ' + t(event.event), body);
-          el('div', [new Date(event.date).toLocaleString(FR ? 'fr-FR' : undefined), event.quality, event.release].filter(Boolean).join(' · '), body, 'fieldDescription').style.overflowWrap = 'anywhere';
-          if (event.detail) el('div', (event.client ? event.client + ': ' : '') + event.detail, body, 'fieldDescription');
-          if (event.event === 'downloadFailed') {
-            button(t('other'), el('div', null, body, 'rp-bar'), function () { retry(event); }, 'button-submit rr-retry');
+          var key = event.tmdbId || event.title;
+          if (!byFilm[key]) films.push(byFilm[key] = []);
+          byFilm[key].push(event);
+        });
+        films.forEach(function (list) {
+          var block = el('div', null, history, 'rr-film');
+          poster(list[0].poster, block);
+          var body = el('div', null, block, 'rp-main');
+          el('div', list[0].title, body).style.fontWeight = '600';
+          list.forEach(function (event) {
+            var line = el('div', null, body, 'rr-event');
+            line.style.setProperty('--tone', EVENT_TONES[event.event] || 'inherit');
+            el('time', new Date(event.date).toLocaleString(FR ? 'fr-FR' : undefined, { dateStyle: 'short', timeStyle: 'short' }), line);
+            var what = el('div', null, line, 'rp-main');
+            el('b', t(event.event), what);
+            el('span', ' ' + [event.quality, event.release].filter(Boolean).join(' · '), what, 'rr-meta');
+            if (event.detail) el('div', (event.client ? event.client + ': ' : '') + event.detail, what, 'rr-meta');
+          });
+          // Only offer a retry while the failure is still the latest news for that film.
+          if (list[0].event === 'downloadFailed') {
+            button(t('other'), el('div', null, body, 'rr-actions'), function () { retry(list[0]); }, 'rr-retry');
           }
         });
       }).catch(function () { history.textContent = t('loadError'); });
@@ -608,7 +649,11 @@
     // Destructive actions need a second press.
     function action(label, parent, path, body, extra, confirm) {
       var armed = false;
-      button(label, parent, function (b) {
+      var control = el('button', null, parent, 'rr-quiet ' + extra + (confirm ? ' rr-danger' : ''));
+      control.type = 'button';
+      el('span', label, control);
+      control.addEventListener('click', function () {
+        var b = control;
         if (confirm && !armed) { armed = true; b.firstChild.textContent = t('sure'); return; }
         b.disabled = true;
         actionStatus.textContent = '';
@@ -618,7 +663,7 @@
           b.firstChild.textContent = label;
           actionStatus.textContent = e.message;
         });
-      }, extra);
+      });
     }
     // The movie in Jellyfin's own library, matched by TMDB id; otherwise a title search.
     function openInJellyfin(movie) {
@@ -631,18 +676,29 @@
     function drawGroups(movies) {
       groups.textContent = '';
       live = {};
+      summary.textContent = '';
       GROUPS.forEach(function (group) {
         var members = movies.filter(function (m) { return group[1].indexOf(m.state) >= 0; });
+        var tile = el('button', null, summary, 'rr-tile');
+        tile.type = 'button';
+        tile.style.setProperty('--tone', TONES[group[0]]);
+        tile.disabled = !members.length;
+        el('strong', members.length, tile);
+        el('span', t(group[0]), tile);
         if (!members.length) return;
-        el('h2', t(group[0]) + ' (' + members.length + ')', groups, 'sectionTitle');
-        members.forEach(function (movie) { requestRow(groups, movie); });
+        var section = el('section', null, groups, 'rr-section');
+        section.style.setProperty('--tone', TONES[group[0]]);
+        el('h2', t(group[0]) + ' (' + members.length + ')', section);
+        tile.addEventListener('click', function () { section.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
+        members.forEach(function (movie) { requestRow(section, movie); });
       });
     }
     function requestRow(parent, movie) {
-      var row = el('div', null, parent, 'rp-card-row rr-item');
+      var row = el('div', null, parent, 'rr-item');
       poster(movie.poster, row);
       var body = el('div', null, row, 'rp-main');
-      el('div', movie.title + ' (' + movie.year + ')', body).style.fontWeight = '600';
+      var title = el('div', movie.title + ' ', body, 'rr-title');
+      el('small', '(' + movie.year + ')', title);
       var stateLine = el('div', null, body, 'rr-state');
       var bar = typeof movie.progress === 'number' ? el('progress', null, body) : null;
       if (bar) { bar.max = 100; bar.setAttribute('aria-label', movie.title); }
@@ -656,20 +712,22 @@
       var detail = movie.detail && movie.client ? movie.client + ': ' + movie.detail : movie.detail;
       var failed = movie.state === 'downloadFailed' || movie.state === 'lost';
       if (failed) el('div', t('stillOpen'), body);
-      [movie.release, detail].filter(Boolean).forEach(function (text) { el('div', text, body, 'fieldDescription').style.overflowWrap = 'anywhere'; });
+      if (detail) el('div', detail, body, 'rr-error');
+      if (movie.release) el('div', movie.release, body, 'rr-meta');
       if (movie.monitored) el('div', t('monitored'), body).style.color = '#e3b341';
 
-      var actions = el('div', null, body, 'rp-bar');
+      var actions = el('div', null, body, 'rr-actions');
+      if (movie.state === 'downloaded') button(t('open'), actions, function () { openInJellyfin(movie); }, 'button-submit');
       if (['waiting', 'attention', 'downloadFailed', 'lost', 'downloaded'].indexOf(movie.state) >= 0) {
         button(t(movie.state === 'waiting' ? 'choose' : 'other'), actions, function () { retry(movie); },
           (movie.state === 'waiting' || failed ? 'button-submit ' : '') + 'rr-choose');
       }
+      el('span', null, actions, 'rr-spacer');
       if (movie.queueId) {
         action(t('cancel'), actions, 'Cancel', { QueueId: movie.queueId, Blocklist: false }, 'rr-cancel', true);
         action(t('cancelBlock'), actions, 'Cancel', { QueueId: movie.queueId, Blocklist: true }, 'rr-block', true);
       }
       if (movie.state === 'downloaded') {
-        button(t('open'), actions, function () { openInJellyfin(movie); });
         if (movie.grabHistoryId) action(t('badFile'), actions, 'MarkFailed', { HistoryId: movie.grabHistoryId }, 'rr-bad', true);
       }
       if (movie.monitored) action(t('unmonitor'), actions, 'Unmonitor', { MovieId: movie.movieId }, 'rr-unmonitor');
