@@ -2,6 +2,8 @@
 const http = require('http');
 const movies = [];
 const log = [];
+const tags = [];
+const queue = [];
 const found = { tmdbId: 42, title: 'Test Movie', year: 2020, titleSlug: 'test-movie-42', images: [] };
 http.createServer((req, res) => {
   let body = '';
@@ -22,8 +24,15 @@ http.createServer((req, res) => {
     if (route === 'GET release') return send(200, [
       { guid: 'good', indexerId: 1, title: 'Test.Movie.2020.1080p', size: 8e9, indexer: 'Fake', protocol: 'torrent', seeders: 12, quality: { quality: { name: 'Bluray-1080p' } } },
       { guid: 'bad', indexerId: 1, title: '<img src=x onerror=alert(1)>', size: 1e9, indexer: 'Fake', protocol: 'usenet', rejected: true, rejections: ['Not wanted'] }]);
-    if (route === 'POST release') return JSON.parse(body).guid === 'good' ? send(200, {}) : send(404, { message: 'Release not in cache' });
-    if (route === 'GET queue/details') return send(200, []);
+    if (route === 'POST release') {
+      if (JSON.parse(body).guid !== 'good') return send(404, { message: 'Release not in cache' });
+      queue[0] = { movieId: 1, title: 'Test.Movie.2020.1080p', status: 'downloading', size: 8e9, sizeleft: 4e9 };
+      return send(200, {});
+    }
+    if (route === 'GET tag') return send(200, tags);
+    if (route === 'POST tag') { tags.push({ id: 7, label: JSON.parse(body).label }); return send(201, tags[0]); }
+    if (route === 'PUT movie/editor') return send(202, []);
+    if (route === 'GET queue/details') return send(200, queue);
     send(404, { message: 'Unknown route' });
   });
 }).listen(7878);

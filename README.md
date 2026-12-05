@@ -13,6 +13,9 @@ Admins also get a **Download with Radarr** row under Jellyfin's search results: 
 
 To do this the plugin adds one script tag to the web page as Jellyfin serves it. No file on disk is changed.
 
+## Requests page
+**Release Requests** in the dashboard menu lists the movies picked through this plugin and their state: waiting, queued, downloading, importing, downloaded or needs attention. They are tracked by a `release-picker` tag in Radarr, so movies added before 1.2.0 appear once you open **Choose release** on them again.
+
 ## API
 Admin only. `GET /ReleasePicker/Search?term=<title>` (`q` and `query` also work).
 

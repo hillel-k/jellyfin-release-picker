@@ -42,6 +42,14 @@ async function searchPage(page) {
   await page.locator('.rp-search-section').waitFor({ state: 'detached' });
 }
 
+async function requestsPage(page) {
+  await page.evaluate(() => { location.hash = '#/configurationpage?name=ReleaseRequests'; });
+  const requests = page.locator('#releaseRequestsPage');
+  await requests.getByText('1 requested.').waitFor();
+  assert.strictEqual(await requests.locator('.rr-state').innerText(), 'Downloading · 50%');
+  assert.strictEqual(await requests.locator('.rr-choose').count(), 0);
+}
+
 // Screenshots of the real Jellyfin UI, with made-up search and release data.
 async function preview(page, ui) {
   const json = data => route => route.fulfill({ contentType: 'application/json', body: JSON.stringify(data) });
@@ -74,6 +82,18 @@ async function preview(page, ui) {
   await page.locator('.rp-dialog .rp-choose').click();
   await page.locator('.rp-dialog').getByText('3 releases.').waitFor();
   await page.screenshot({ path: 'preview/4-picker.png' });
+  const request = (title, state, progress, release, hasFile = false) =>
+    ({ tmdbId: 42, title, year: 2020, state, progress, release, hasFile });
+  await page.route('**/ReleasePicker/Requests', json([
+    request('Example Movie', 'Downloading', 63, 'Example.Movie.2020.1080p.BluRay.x264-GROUP'),
+    request('Another Example', 'Waiting for you to choose a release', null, null),
+    request('Finished Example', 'Downloaded', null, null, true)]));
+  await page.evaluate(() => { location.hash = '#/configurationpage?name=ReleaseRequests'; });
+  await page.reload();
+  await page.getByText('3 requested.').waitFor();
+  await page.screenshot({ path: 'preview/5-requests.png' });
+  await page.locator('#releaseRequestsPage .rr-choose').click();
+  await page.locator('.rp-dialog .rp-choose').waitFor();
 }
 
 (async () => {
@@ -139,6 +159,7 @@ async function preview(page, ui) {
     await ui.locator('.rp-grab').nth(1).click();
     await ui.getByText('Release not in cache').waitFor();
     await searchPage(page);
+    await requestsPage(page);
     await preview(page, ui);
   } catch (e) {
     console.log('URL', page.url(), 'ERRORS', errors);
@@ -163,6 +184,7 @@ async function preview(page, ui) {
   assert.strictEqual(added.length, 1, 'the search page must reuse the movie already in Radarr');
   assert.strictEqual(added[0].body.monitored, false);
   assert.strictEqual(added[0].body.addOptions.searchForMovie, false);
+  assert.deepStrictEqual(added[0].body.tags, [7]);
   assert.deepStrictEqual(log.find(e => e.route === 'POST release').body, { guid: 'good', indexerId: 1 });
   console.log('PASS');
 })().catch(e => { console.error(e); process.exit(1); });

@@ -32,6 +32,14 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
             DisplayName = "Release Picker",
             EnableInMainMenu = true,
             EmbeddedResourcePath = "Jellyfin.Plugin.ReleasePicker.page.html"
+        },
+        // Listed second: the plugin's Settings link opens the first menu page.
+        new PluginPageInfo
+        {
+            Name = "ReleaseRequests",
+            DisplayName = "Release Requests",
+            EnableInMainMenu = true,
+            EmbeddedResourcePath = "Jellyfin.Plugin.ReleasePicker.requests.html"
         }
     };
 }

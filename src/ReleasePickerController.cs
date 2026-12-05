@@ -55,7 +55,14 @@ public class ReleasePickerController : ControllerBase
         var existing = (await Radarr(HttpMethod.Get, $"movie?tmdbId={request.TmdbId}"))?.AsArray();
         if (existing is { Count: > 0 })
         {
-            return new JsonObject { ["id"] = existing[0]!["id"]!.GetValue<int>() };
+            var id = existing[0]!["id"]!.GetValue<int>();
+            await Radarr(HttpMethod.Put, "movie/editor", new JsonObject
+            {
+                ["movieIds"] = new JsonArray(id),
+                ["tags"] = new JsonArray(await TagId() ?? await CreateTag()),
+                ["applyTags"] = "add"
+            });
+            return new JsonObject { ["id"] = id };
         }
 
         if (Config.QualityProfileId <= 0 || string.IsNullOrEmpty(Config.RootFolderPath))
@@ -70,6 +77,7 @@ public class ReleasePickerController : ControllerBase
         // Unmonitored and no search: Radarr must not grab anything the user did not pick.
         movie["monitored"] = false;
         movie["addOptions"] = new JsonObject { ["searchForMovie"] = false };
+        movie["tags"] = new JsonArray(await TagId() ?? await CreateTag());
         var added = await Radarr(HttpMethod.Post, "movie", movie);
         return new JsonObject { ["id"] = added!["id"]!.GetValue<int>() };
     });
@@ -92,6 +100,84 @@ public class ReleasePickerController : ControllerBase
     [HttpGet("Queue")]
     public Task<ActionResult> Queue([FromQuery] int movieId) =>
         Run(() => Radarr(HttpMethod.Get, $"queue/details?movieId={movieId}"));
+
+    /// <summary>Movies picked through this plugin (tagged in Radarr) and where each one stands.</summary>
+    [HttpGet("Requests")]
+    public Task<ActionResult> Requests() => Run(async () =>
+    {
+        var result = new JsonArray();
+        if (await TagId() is not int tag)
+        {
+            return result;
+        }
+
+        var movies = (await Radarr(HttpMethod.Get, "movie"))!.AsArray()
+            .Where(m => m!["tags"]?.AsArray().Any(t => t!.GetValue<int>() == tag) == true)
+            .OrderByDescending(m => m!["added"]?.ToString(), StringComparer.Ordinal);
+        var queue = (await Radarr(HttpMethod.Get, "queue/details"))!.AsArray();
+        foreach (var movie in movies)
+        {
+            var id = movie!["id"]!.GetValue<int>();
+            var item = queue.FirstOrDefault(q => q!["movieId"]?.GetValue<int>() == id);
+            var hasFile = movie["hasFile"]?.GetValue<bool>() == true;
+            var size = item?["size"]?.GetValue<double>() ?? 0;
+            result.Add(new JsonObject
+            {
+                ["tmdbId"] = movie["tmdbId"]?.DeepClone(),
+                ["title"] = movie["title"]?.DeepClone(),
+                ["year"] = movie["year"]?.DeepClone(),
+                ["overview"] = movie["overview"]?.DeepClone(),
+                ["poster"] = movie["images"]?.AsArray()
+                    .FirstOrDefault(i => i!["coverType"]?.ToString() == "poster")?["remoteUrl"]?.DeepClone(),
+                ["hasFile"] = hasFile,
+                ["state"] = State(item, hasFile),
+                ["progress"] = size > 0 ? (int)Math.Round(100 * (1 - ((item!["sizeleft"]?.GetValue<double>() ?? 0) / size))) : null,
+                ["release"] = item?["title"]?.DeepClone(),
+                ["detail"] = item?["errorMessage"]?.DeepClone() ?? (item?["statusMessages"] is JsonArray messages
+                    ? string.Join("; ", messages.SelectMany(m => m!["messages"]?.AsArray() ?? new JsonArray()).Select(m => m!.ToString()))
+                    : null)
+            });
+        }
+
+        return result;
+    });
+
+    private static string State(JsonNode? item, bool hasFile)
+    {
+        if (item is null)
+        {
+            return hasFile ? "Downloaded" : "Waiting for you to choose a release";
+        }
+
+        var status = item["status"]?.ToString() ?? string.Empty;
+        var tracked = item["trackedDownloadState"]?.ToString() ?? string.Empty;
+        var health = item["trackedDownloadStatus"]?.ToString() ?? string.Empty;
+        if (status is "failed" or "warning" || health is "warning" or "error" || tracked is "importBlocked" or "failedPending" or "failed")
+        {
+            return "Needs attention in Radarr";
+        }
+
+        if (tracked is "importPending" or "importing")
+        {
+            return "Importing";
+        }
+
+        return status switch
+        {
+            "downloading" => "Downloading",
+            "completed" => "Importing",
+            "paused" => "Paused",
+            _ => "Queued"
+        };
+    }
+
+    private const string TagLabel = "release-picker";
+
+    private static async Task<int?> TagId() => (await Radarr(HttpMethod.Get, "tag"))!.AsArray()
+        .FirstOrDefault(t => t!["label"]?.ToString() == TagLabel)?["id"]?.GetValue<int>();
+
+    private static async Task<int> CreateTag() =>
+        (await Radarr(HttpMethod.Post, "tag", new JsonObject { ["label"] = TagLabel }))!["id"]!.GetValue<int>();
 
     private async Task<ActionResult> Run(Func<Task<JsonNode?>> action)
     {

@@ -1,7 +1,7 @@
 // Adds Radarr results to Jellyfin's search page, with a release picker. Admins only.
 (function () {
   'use strict';
-  var seen = '', since = 0, shown = null, generation = 0, admin = {}, dialog = null;
+  var address = location.hash, seen = '', since = 0, shown = null, generation = 0, admin = {}, dialog = null;
 
   function el(tag, text, parent, className) {
     var node = document.createElement(tag);
@@ -150,12 +150,18 @@
     shown = null;
   }
 
+  // The requests page reuses the picker.
+  window.ReleasePickerOpen = open;
+
   // The router changes the address without reliable events, so watch it.
   setInterval(function () {
     var query = currentQuery();
     if (query !== seen) {
       seen = query;
       since = Date.now();
+    }
+    if (location.hash !== address) {
+      address = location.hash;
       close();
     }
     var page = document.querySelector('#searchPage:not(.hide)');
