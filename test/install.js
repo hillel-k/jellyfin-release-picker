@@ -42,12 +42,12 @@ const up = () => until(async () => (await call('GET', '/System/Info/Public')).ok
   token = (await ok('POST', '/Users/AuthenticateByName', { Username: user.name, Pw: user.password })).AccessToken;
 
   await ok('POST', '/Repositories', [{ Name: 'Release Picker', Url: repo, Enabled: true }]);
-  await ok('POST', `/Packages/Installed/Release%20Picker?assemblyGuid=${id}&version=1.6.0.0&repositoryUrl=${encodeURIComponent(repo)}`);
+  await ok('POST', `/Packages/Installed/Release%20Picker?assemblyGuid=${id}&version=1.7.0.0&repositoryUrl=${encodeURIComponent(repo)}`);
   await until(async () => (await ok('GET', '/Plugins')).some(p => p.Id === id), 'Plugin was not installed');
 
   execSync('docker restart jellyfin');
   await sleep(5000);
   await up();
-  await until(async () => (await ok('GET', '/Plugins')).some(p => p.Id === id && p.Status === 'Active' && p.Version === '1.6.0.0'), 'Plugin is not active');
+  await until(async () => (await ok('GET', '/Plugins')).some(p => p.Id === id && p.Status === 'Active' && p.Version === '1.7.0.0'), 'Plugin is not active');
   console.log('PASS');
 })().catch(e => { console.error(e); process.exit(1); });
