@@ -81,6 +81,17 @@
     return admins[id];
   }
 
+  // A poster when there is one, otherwise the film icon.
+  function poster(src, parent) {
+    if (!src) return icon('movie', parent);
+    var img = el('img', null, parent, 'rp-poster');
+    img.alt = '';
+    img.loading = 'lazy';
+    img.onerror = function () { img.remove(); };
+    img.src = src;
+    return img;
+  }
+
   var css = el('style', [
     '.rp-overlay{position:fixed;inset:0;z-index:1200;background:rgba(0,0,0,.75);display:flex;align-items:center;justify-content:center}',
     '.rp-box.dialog{display:flex;flex-direction:column;width:min(68em,96vw);height:90vh;border-radius:.5em;overflow:hidden}',
@@ -98,9 +109,9 @@
     '.rp-release .raised{margin:0;flex:0 0 auto}',
     '.rp-view{position:fixed;left:0;right:0;bottom:0;z-index:1000;overflow:auto;padding:1em max(1em,4vw) 3em}',
     '.rp-card-row{display:flex;gap:1em;align-items:flex-start;padding:.8em 0;border-bottom:1px solid rgba(128,128,128,.22)}',
-    '.rp-card-row img{width:4.5em;border-radius:.3em}.rp-card-row progress{width:min(28em,100%);height:.6em}',
+    '.rp-poster{width:4.5em;border-radius:.3em;flex:0 0 auto}.rp-head .rp-poster{width:5.5em;margin-right:1em}.rp-card-row progress{width:min(28em,100%);height:.6em}',
     '.rp-nav{display:inline-flex;align-items:center;gap:.35em;color:inherit;text-decoration:none;cursor:pointer}',
-    '@media (max-width:600px){.rp-box.dialog{width:100vw;height:100dvh;border-radius:0}.rp-release{flex-wrap:wrap}.rp-release .raised{width:100%;min-height:44px}.rp-head p{display:none}.rp-head .rp-bar{flex-wrap:nowrap;overflow-x:auto;padding-bottom:.3em}.rp-head .rp-bar>*{flex:0 0 auto}.rp-head .rp-bar .raised{padding:.4em .8em}.rp-head h2{font-size:1.2em}}'
+    '@media (max-width:600px){.rp-box.dialog{width:100vw;height:100dvh;border-radius:0}.rp-release{flex-wrap:wrap}.rp-release .raised{width:100%;min-height:44px}.rp-head p{display:none}.rp-head .rp-poster{width:3em;margin-right:.7em}.rp-head .rp-bar{flex-wrap:nowrap;overflow-x:auto;padding-bottom:.3em}.rp-head .rp-bar>*{flex:0 0 auto}.rp-head .rp-bar .raised{padding:.4em .8em}.rp-head h2{font-size:1.2em}}'
   ].join(''), document.head);
   css.setAttribute('data-rp', '1');
 
@@ -188,6 +199,8 @@
 
     var head = el('div', null, box, 'rp-head');
     var top = el('div', null, head, 'flex align-items-center');
+    var art = movie.remotePoster || movie.poster;
+    if (art) poster(art, top);
     var title = el('h2', movie.title + ' (' + movie.year + ')', top);
     title.style.cssText = 'flex:1;margin:0';
     button(t('close'), top, close, 'rp-close').focus();
@@ -460,7 +473,7 @@
         history.textContent = events.length ? '' : t('noHistory');
         events.forEach(function (event) {
           var row = el('div', null, history, 'rp-card-row');
-          icon('history', row);
+          poster(event.poster, row);
           var body = el('div', null, row, 'rp-main');
           el('div', event.title + ' · ' + t(event.event), body);
           el('div', [new Date(event.date).toLocaleString(FR ? 'fr-FR' : undefined), event.quality, event.release].filter(Boolean).join(' · '), body, 'fieldDescription').style.overflowWrap = 'anywhere';
@@ -479,12 +492,7 @@
     }
     function requestRow(parent, movie) {
       var row = el('div', null, parent, 'rp-card-row rr-item');
-      if (movie.poster) {
-        var img = el('img', null, row);
-        img.alt = '';
-        img.src = movie.poster;
-        img.onerror = function () { img.remove(); };
-      } else icon('movie', row);
+      poster(movie.poster, row);
       var body = el('div', null, row, 'rp-main');
       el('div', movie.title + ' (' + movie.year + ')', body).style.fontWeight = '600';
       el('div', t(movie.state) + (movie.progress === null || movie.progress === undefined ? '' : ' · ' + movie.progress + '%')

@@ -4,13 +4,18 @@ const movies = [];
 const log = [];
 const tags = [];
 const queue = [];
-const found = { tmdbId: 42, title: 'Test Movie', year: 2020, titleSlug: 'test-movie-42', images: [] };
+const found = { tmdbId: 42, title: 'Test Movie', year: 2020, titleSlug: 'test-movie-42',
+  images: [{ coverType: 'poster', remoteUrl: 'http://127.0.0.1:7878/poster.png' }], remotePoster: 'http://127.0.0.1:7878/poster.png' };
 http.createServer((req, res) => {
   let body = '';
   req.on('data', c => (body += c));
   req.on('end', () => {
     const url = new URL(req.url, 'http://x');
     const send = (code, data) => { res.writeHead(code, { 'content-type': 'application/json' }); res.end(JSON.stringify(data)); };
+    if (url.pathname === '/poster.png') {
+      res.writeHead(200, { 'content-type': 'image/png' });
+      return res.end(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64'));
+    }
     if (url.pathname === '/_log') return send(200, log);
     if (req.headers['x-api-key'] !== 'testkey') return send(401, { message: 'Unauthorized' });
     const route = req.method + ' ' + url.pathname.replace('/api/v3/', '');

@@ -33,6 +33,7 @@ async function searchPage(page) {
   const dialog = page.locator('.rp-dialog');
   // The same movie was searched moments ago, so the cached list shows at once.
   await dialog.getByText('2 / 2 releases').waitFor();
+  await dialog.locator('.rp-head img.rp-poster').waitFor();
   const releases = await ok('GET', '/ReleasePicker/Releases?movieId=1');
   assert(!JSON.stringify(releases).includes('secret'), 'download links must not reach the browser');
   await dialog.locator('.rp-again').click();
@@ -70,6 +71,8 @@ async function requestsPage(page) {
   assert((await requests.locator('.rr-state').innerText()).startsWith('Downloading · 50%'));
   assert.strictEqual(await requests.locator('.rr-choose').count(), 0);
   await requests.getByText('Sent to download client').waitFor();
+  await requests.locator('.rr-item img.rp-poster').waitFor();
+  await requests.locator('.rr-history img.rp-poster').waitFor();
   const history = await ok('GET', '/ReleasePicker/History');
   assert(!JSON.stringify(history).includes('secret'), 'history must not pass indexer links through');
   await ok('POST', '/ReleasePicker/Dismiss', { MovieId: 1 });

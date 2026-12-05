@@ -164,8 +164,7 @@ public class ReleasePickerController : ControllerBase
                 ["title"] = movie["title"]?.DeepClone(),
                 ["year"] = movie["year"]?.DeepClone(),
                 ["overview"] = movie["overview"]?.DeepClone(),
-                ["poster"] = movie["images"]?.AsArray()
-                    .FirstOrDefault(i => i!["coverType"]?.ToString() == "poster")?["remoteUrl"]?.DeepClone(),
+                ["poster"] = Poster(movie),
                 ["hasFile"] = hasFile,
                 ["state"] = State(item, hasFile),
                 ["progress"] = size > 0 ? (int)Math.Round(100 * (1 - ((item!["sizeleft"]?.GetValue<double>() ?? 0) / size))) : null,
@@ -193,14 +192,14 @@ public class ReleasePickerController : ControllerBase
 
         var titles = (await Radarr(HttpMethod.Get, "movie"))!.AsArray()
             .Where(m => m!["tags"]?.AsArray().Any(t => t!.GetValue<int>() == tag) == true)
-            .ToDictionary(m => m!["id"]!.GetValue<int>(), m => $"{m!["title"]} ({m["year"]})");
+            .ToDictionary(m => m!["id"]!.GetValue<int>(), m => (Title: $"{m!["title"]} ({m["year"]})", Poster: Poster(m)));
         var pages = await Task.WhenAll(titles.Keys.OrderByDescending(k => k).Take(30)
             .Select(k => Radarr(HttpMethod.Get, $"history/movie?movieId={k}")));
         var records = pages.SelectMany(p => p!.AsArray())
             .OrderByDescending(r => r!["date"]?.ToString(), StringComparer.Ordinal);
         foreach (var record in records)
         {
-            if (record!["movieId"] is not JsonNode id || !titles.TryGetValue(id.GetValue<int>(), out var title))
+            if (record!["movieId"] is not JsonNode id || !titles.TryGetValue(id.GetValue<int>(), out var movie))
             {
                 continue;
             }
@@ -208,7 +207,8 @@ public class ReleasePickerController : ControllerBase
             var type = record["eventType"]?.ToString();
             result.Add(new JsonObject
             {
-                ["title"] = title,
+                ["title"] = movie.Title,
+                ["poster"] = movie.Poster?.DeepClone(),
                 ["event"] = type switch
                 {
                     "grabbed" => "grabbed",
@@ -233,6 +233,9 @@ public class ReleasePickerController : ControllerBase
 
         return result;
     });
+
+    private static JsonNode? Poster(JsonNode movie) => movie["images"]?.AsArray()
+        .FirstOrDefault(i => i!["coverType"]?.ToString() == "poster")?["remoteUrl"]?.DeepClone();
 
     private static string State(JsonNode? item, bool hasFile)
     {
