@@ -8,6 +8,9 @@ Jellyfin 12 plugin (admins only): search a movie, add it to Radarr, choose the r
 2. Install **Release Picker** from the catalog and restart Jellyfin.
 3. Open **Release Picker** in the dashboard menu, enter the Radarr address and API key, press **Connect**, choose a profile and root folder, then **Save**.
 
+## API
+Admin only. `GET /ReleasePicker/Search?term=<title>` (`q` and `query` also work).
+
 ## Library
 Radarr imports the file; Jellyfin must see the same folder. In Radarr, add **Settings → Connect → Emby / Jellyfin** to refresh the library on import.
 

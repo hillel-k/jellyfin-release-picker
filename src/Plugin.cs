@@ -27,7 +27,8 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
     {
         new PluginPageInfo
         {
-            Name = "ReleasePicker",
+            // Same as the plugin name, like other plugins, so configurationpage?name=Release%20Picker works.
+            Name = Name,
             DisplayName = "Release Picker",
             EnableInMainMenu = true,
             EmbeddedResourcePath = "Jellyfin.Plugin.ReleasePicker.page.html"

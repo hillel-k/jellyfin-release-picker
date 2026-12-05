@@ -86,7 +86,8 @@
     function save() {
       return ApiClient.getPluginConfiguration(id).then(function (config) {
         config.RadarrUrl = $('.rp-url').value.trim();
-        config.ApiKey = $('.rp-key').value.trim();
+        // A blank field keeps the saved key.
+        config.ApiKey = $('.rp-key').value.trim() || config.ApiKey || '';
         config.QualityProfileId = Number($('.rp-profile').value || config.QualityProfileId || 0);
         config.RootFolderPath = $('.rp-root').value || config.RootFolderPath || '';
         return ApiClient.updatePluginConfiguration(id, config);
@@ -103,7 +104,9 @@
     page.addEventListener('pageshow', function () {
       ApiClient.getPluginConfiguration(id).then(function (config) {
         $('.rp-url').value = config.RadarrUrl || '';
-        $('.rp-key').value = config.ApiKey || '';
+        // The saved key is never put back into the page.
+        $('.rp-key').value = '';
+        $('.rp-key').placeholder = config.ApiKey ? 'Saved. Leave blank to keep it.' : '';
         var ready = config.RadarrUrl && config.ApiKey && config.QualityProfileId && config.RootFolderPath;
         $('.rp-settings').classList.toggle('hide', Boolean(ready));
         if (config.RadarrUrl && config.ApiKey) loadOptions().catch(function (e) { status(e.message); });

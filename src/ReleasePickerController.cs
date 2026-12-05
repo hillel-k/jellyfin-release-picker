@@ -33,8 +33,14 @@ public class ReleasePickerController : ControllerBase
     });
 
     [HttpGet("Search")]
-    public Task<ActionResult> Search([FromQuery] string term) =>
-        Run(() => Radarr(HttpMethod.Get, "movie/lookup?term=" + Uri.EscapeDataString(term)));
+    public Task<ActionResult> Search([FromQuery] string? term, [FromQuery] string? q, [FromQuery] string? query)
+    {
+        // "term" is the documented parameter; "q" and "query" are accepted as aliases.
+        var text = term ?? q ?? query;
+        return string.IsNullOrWhiteSpace(text)
+            ? Task.FromResult<ActionResult>(BadRequest(new { error = "Give a movie title in ?term=" }))
+            : Run(() => Radarr(HttpMethod.Get, "movie/lookup?term=" + Uri.EscapeDataString(text)));
+    }
 
     [HttpPost("Movies")]
     public Task<ActionResult> Add([FromBody] AddRequest request) => Run(async () =>

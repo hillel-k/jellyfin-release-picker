@@ -1,0 +1,11 @@
+{
+  "guid": "7b0f5c1e-3a52-4d8e-9c6a-2f4b8e1d9a37",
+  "name": "Release Picker",
+  "overview": "Choose which release Radarr downloads",
+  "description": "Search a movie, add it to Radarr, choose the release and download it. Admins only.",
+  "owner": "hillel-k",
+  "category": "General",
+  "version": "1.0.1.0",
+  "targetAbi": "12.0.0.0",
+  "status": "Active"
+}

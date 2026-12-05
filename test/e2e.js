@@ -51,10 +51,18 @@ async function ok(method, path, body) {
     // Let the home screen finish loading, or its own navigation overrides ours.
     await page.getByText('created any libraries').waitFor();
     await page.waitForLoadState('networkidle');
-    await page.evaluate(() => { location.hash = '#/configurationpage?name=ReleasePicker'; });
+    await page.evaluate(() => { location.hash = '#/dashboard/plugins/7b0f5c1e3a524d8e9c6a2f4b8e1d9a37?name=Release%20Picker'; });
+    // Reach the page the way a user does: the Settings link on the plugin's own page.
+    await page.getByRole('link', { name: 'Settings', exact: true }).and(page.locator('[href*="configurationpage"]')).click();
     const ui = page.locator('#releasePickerPage');
+    await ui.locator('.rp-url').waitFor();
+    // A full load straight onto the page must render it too.
+    await page.reload();
 
     await ui.locator('.rp-url').fill('http://127.0.0.1:7878');
+    await ui.locator('.rp-key').fill('wrongkey');
+    await ui.locator('.rp-connect').click();
+    await ui.getByText('Radarr answered 401').waitFor();
     await ui.locator('.rp-key').fill('testkey');
     await ui.locator('.rp-connect').click();
     await ui.getByText('Connected.').waitFor();
@@ -64,6 +72,10 @@ async function ok(method, path, body) {
     assert.strictEqual(config.QualityProfileId, 4);
     assert.strictEqual(config.RootFolderPath, '/movies');
 
+    await page.reload();
+    await ui.locator('.rp-term').waitFor();
+    assert.strictEqual(await ui.locator('.rp-key').inputValue(), '', 'saved key must not be echoed');
+    for (const name of ['term', 'q', 'query']) await ok('GET', `/ReleasePicker/Search?${name}=Test`);
     await ui.locator('.rp-term').fill('Test Movie');
     await ui.locator('.rp-term').press('Enter');
     await ui.locator('.rp-choose').click();
