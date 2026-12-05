@@ -37,8 +37,8 @@
       return node;
     }
     function button(label, parent, click, extra) {
-      var b = document.createElement('button', { is: 'emby-button' });
-      b.setAttribute('is', 'emby-button');
+      // Styled by class only: Jellyfin's custom-element polyfill rejects createElement's { is } option.
+      var b = document.createElement('button');
       b.type = 'button';
       b.className = 'raised emby-button ' + (extra || '');
       el('span', label, b);
