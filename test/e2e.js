@@ -48,7 +48,10 @@ async function ok(method, path, body) {
     await page.locator('#txtManualPassword').fill(user.password);
     await page.locator('#txtManualPassword').press('Enter');
     await page.waitForURL(/home/);
-    await page.goto(base + '/web/#/configurationpage?name=ReleasePicker');
+    // Let the home screen finish loading, or its own navigation overrides ours.
+    await page.getByText('Favorites').first().waitFor();
+    await page.waitForLoadState('networkidle');
+    await page.evaluate(() => { location.hash = '#/configurationpage?name=ReleasePicker'; });
     const ui = page.locator('#releasePickerPage');
 
     await ui.locator('.rp-url').fill('http://127.0.0.1:7878');
