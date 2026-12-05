@@ -23,6 +23,25 @@ async function ok(method, path, body) {
   return r.data;
 }
 
+// The release picker on Jellyfin's own search page, reached by typing like a user.
+async function searchPage(page) {
+  const html = await (await fetch(base + '/web/')).text();
+  assert(html.includes('ReleasePicker/search.js'), 'script must be injected into index.html');
+  await page.evaluate(() => { location.hash = '#/search'; });
+  await page.locator('#searchPage input').first().fill('Test Movie');
+  await page.locator('.rp-card').click();
+  const dialog = page.locator('.rp-dialog');
+  await dialog.locator('.rp-choose').click();
+  await dialog.getByText('2 releases.').waitFor();
+  await dialog.locator('.rp-grab').first().click();
+  await dialog.getByText('Sent to download client').waitFor();
+  await page.keyboard.press('Escape');
+  assert.strictEqual(await dialog.count(), 0);
+  assert.strictEqual(await page.locator('.rp-search-section').count(), 1, 'one section only');
+  await page.evaluate(() => { location.hash = '#/home'; });
+  await page.locator('.rp-search-section').waitFor({ state: 'detached' });
+}
+
 // Screenshots of the real Jellyfin UI, with made-up search and release data.
 async function preview(page, ui) {
   const json = data => route => route.fulfill({ contentType: 'application/json', body: JSON.stringify(data) });
@@ -47,6 +66,13 @@ async function preview(page, ui) {
   await ui.locator('.rp-choose').first().click();
   await ui.getByText('3 releases.').waitFor();
   await page.screenshot({ path: 'preview/2-releases.png' });
+  await page.evaluate(() => { location.hash = '#/search?query=Example%20Movie'; });
+  await page.locator('.rp-card').first().waitFor();
+  await page.screenshot({ path: 'preview/3-jellyfin-search.png' });
+  await page.locator('.rp-card').first().click();
+  await page.locator('.rp-dialog .rp-choose').click();
+  await page.locator('.rp-dialog').getByText('3 releases.').waitFor();
+  await page.screenshot({ path: 'preview/4-picker.png' });
 }
 
 (async () => {
@@ -111,6 +137,7 @@ async function preview(page, ui) {
     await ui.getByText('Sent to download client').waitFor();
     await ui.locator('.rp-grab').nth(1).click();
     await ui.getByText('Release not in cache').waitFor();
+    await searchPage(page);
     await preview(page, ui);
   } catch (e) {
     console.log('URL', page.url(), 'ERRORS', errors);
@@ -125,9 +152,14 @@ async function preview(page, ui) {
   }
   assert.deepStrictEqual(errors.filter(e => /releasePicker|ReleasePicker|rp-/.test(e)), []);
 
+  await ok('POST', '/Users/New', { Name: 'viewer', Password: user.password });
+  token = '';
+  token = (await ok('POST', '/Users/AuthenticateByName', { Username: 'viewer', Pw: user.password })).AccessToken;
+  assert.strictEqual((await call('GET', '/ReleasePicker/Search?term=x')).status, 403, 'non-admins must be refused');
+
   const log = await (await fetch('http://127.0.0.1:7878/_log')).json();
   const added = log.filter(e => e.route === 'POST movie');
-  assert.strictEqual(added.length, 1);
+  assert.strictEqual(added.length, 1, 'the search page must reuse the movie already in Radarr');
   assert.strictEqual(added[0].body.monitored, false);
   assert.strictEqual(added[0].body.addOptions.searchForMovie, false);
   assert.deepStrictEqual(log.find(e => e.route === 'POST release').body, { guid: 'good', indexerId: 1 });

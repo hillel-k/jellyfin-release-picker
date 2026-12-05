@@ -8,6 +8,11 @@ Jellyfin 12 plugin (admins only): search a movie, add it to Radarr, choose the r
 2. Install **Release Picker** from the catalog and restart Jellyfin.
 3. Open **Release Picker** in the dashboard menu, enter the Radarr address and API key, press **Connect**, choose a profile and root folder, then **Save**.
 
+## Search page
+Admins also get a **Download with Radarr** row under Jellyfin's search results: click a movie, press **Choose release**, then **Download**. It works in the web client and apps built on it, not in native TV apps. Hard-refresh the browser after installing.
+
+To do this the plugin adds one script tag to the web page as Jellyfin serves it. No file on disk is changed.
+
 ## API
 Admin only. `GET /ReleasePicker/Search?term=<title>` (`q` and `query` also work).
 
