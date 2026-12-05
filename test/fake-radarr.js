@@ -5,6 +5,7 @@ const log = [];
 const tags = [];
 const queue = [];
 let failed = false;
+const ago = seconds => new Date(Date.now() - seconds * 1000).toISOString();
 const found = { tmdbId: 42, title: 'Test Movie', year: 2020, titleSlug: 'test-movie-42',
   images: [{ coverType: 'poster', remoteUrl: 'http://127.0.0.1:7878/poster.png' }], remotePoster: 'http://127.0.0.1:7878/poster.png' };
 http.createServer((req, res) => {
@@ -36,15 +37,20 @@ http.createServer((req, res) => {
       { guid: 'bad', indexerId: 1, title: '<img src=x onerror=alert(1)>', size: 1e9, indexer: 'Fake', protocol: 'usenet', rejected: true, rejections: ['Not wanted'] }]);
     if (route === 'POST release') {
       if (JSON.parse(body).guid !== 'good') return send(404, { message: 'Release not in cache' });
-      queue[0] = { movieId: 1, title: 'Test.Movie.2020.1080p', status: 'downloading', size: 8e9, sizeleft: 4e9 };
+      queue[0] = { id: 11, movieId: 1, title: 'Test.Movie.2020.1080p', status: 'downloading', size: 8e9, sizeleft: 4e9 };
       return send(200, {});
     }
-    if (route === 'GET history/movie') {
-      const grabbed = { movieId: 1, eventType: 'grabbed', date: '2026-01-01T10:00:00Z', sourceTitle: 'Test.Movie.2020.1080p', data: { downloadUrl: 'http://secret' } };
-      const failure = { movieId: 1, eventType: 'downloadFailed', date: '2026-01-01T10:00:42Z', sourceTitle: 'Test.Movie.2020.1080p',
+    if (route === 'GET history') {
+      const grabbed = { id: 21, movieId: 1, eventType: 'grabbed', date: ago(60), downloadId: 'job1', sourceTitle: 'Test.Movie.2020.1080p',
+        data: { downloadUrl: 'http://secret', indexer: 'Fake' } };
+      const failure = { id: 22, movieId: 1, eventType: 'downloadFailed', date: ago(18), downloadId: 'job1', sourceTitle: 'Test.Movie.2020.1080p',
         data: { downloadClientName: 'SABnzbd', message: 'Aborted, cannot be completed - https://sabnzbd.org/not-complete' } };
-      return send(200, failed ? [failure, grabbed] : queue.length ? [grabbed] : []);
+      return send(200, { records: failed ? [failure, grabbed] : queue.length ? [grabbed] : [] });
     }
+    if (route === 'GET movie/1') return send(200, { ...movies[0], runtime: 120 });
+    if (route === 'GET blocklist/movie') return send(200, []);
+    if (route === 'GET health') return send(200, [{ type: 'warning', source: 'IndexerStatusCheck', message: 'Indexers unavailable due to failures: Fake' }]);
+    if (route === 'DELETE queue/11') { queue.length = 0; return send(200, {}); }
     if (route === 'GET tag') return send(200, tags);
     if (route === 'POST tag') { tags.push({ id: 7, label: JSON.parse(body).label }); return send(201, tags[0]); }
     if (route === 'PUT movie/editor') return send(202, []);

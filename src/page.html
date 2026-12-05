@@ -115,9 +115,15 @@
     $('.rp-toggle').addEventListener('click', function () { $('.rp-settings').classList.toggle('hide'); });
     $('.rp-connect').addEventListener('click', function () {
       status('Connecting to Radarr…');
-      save().then(loadOptions)
-        .then(function () { status('Connected. Pick a profile and folder, then Save.'); })
-        .catch(function (e) { status(e.message); });
+      ApiClient.getPluginConfiguration(id).then(function (previous) {
+        var before = JSON.parse(JSON.stringify(previous));
+        return save().then(loadOptions)
+          .then(function () { status('Connected. Pick a profile and folder, then Save.'); })
+          .catch(function (e) {
+            status(e.message);
+            if (before.RadarrUrl && before.ApiKey) return ApiClient.updatePluginConfiguration(id, before);
+          });
+      });
     });
     $('.rp-save').addEventListener('click', function () {
       save().then(function () { status('Saved.'); }).catch(function () { status('Could not save.'); });

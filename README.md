@@ -16,6 +16,12 @@ To do this the plugin adds one script tag to the web page as Jellyfin serves it.
 ## Choosing a release
 Filter by FR, MULTi, resolution, maximum size or name; CAM, disc and 3D releases are hidden by default. Sort by best match, French first, size, seeders or age. **Best match** puts accepted releases first, then HD, then French audio, then 1080p before 720p and 4K, then the smallest file that is not suspiciously small. Rejected releases and files over 30 GB need a second press. Badges are read from Radarr's data and the release name, so check the name when it matters.
 
+## Health hints
+Radarr cannot check whether a Usenet post is complete, so nothing is ever called healthy. Each release shows **Already failed** (it failed before or is blocklisted), **Caution** with the reason (posted under 2 h ago, very old, unusually small, or an indexer whose downloads often fail) or **No known issue**.
+
+## When a download fails
+The picker follows a grab for five minutes and offers another release if it fails. Requests can cancel or block a stuck download, mark an imported file as bad, and shows Radarr's warnings.
+
 ## Requests page
 **Requests** (**Demandes** in French) in Jellyfin's main menu shows history and lists the movies picked through this plugin and their state: waiting, queued, downloading, importing, downloaded or needs attention. They are tracked by a `release-picker` tag in Radarr, so movies added before 1.2.0 appear once you open **Choose release** on them again.
 

@@ -26,7 +26,7 @@ async function ok(method, path, body) {
 // The release picker on Jellyfin's own search page, reached by typing like a user.
 async function searchPage(page) {
   const html = await (await fetch(base + '/web/')).text();
-  assert(/ReleasePicker\/search\.js\?v=1\.4\.3\.0/.test(html), 'versioned script must be injected into index.html');
+  assert(/ReleasePicker\/search\.js\?v=1\.5\.0\.0/.test(html), 'versioned script must be injected into index.html');
   const script = await fetch(base + '/ReleasePicker/search.js');
   assert.strictEqual(script.headers.get('cache-control'), 'no-cache');
   await page.evaluate(() => { location.hash = '#/search'; });
@@ -42,6 +42,7 @@ async function searchPage(page) {
   await dialog.getByText('2 / 2 releases').waitFor();
   await dialog.locator('.rp-grab').first().click();
   await dialog.getByText('Sent to download client').waitFor();
+  await dialog.locator('.rp-watch', { hasText: 'Downloading · 50%' }).waitFor({ timeout: 20000 });
   await page.keyboard.press('Escape');
   assert.strictEqual(await dialog.count(), 0);
   assert.strictEqual(await page.locator('.rp-search-section').count(), 1, 'one section only');
@@ -93,9 +94,14 @@ async function requestsPage(page) {
     assert(item.includes(text), `failed request should say "${text}": ${item}`);
   }
   await requests.locator('.rr-item img.rp-poster').waitFor();
+  // Retrying searches straight away and marks the release that already failed.
   await requests.locator('.rr-retry').click();
-  await page.locator('.rp-dialog .rp-choose').waitFor();
+  const retry = page.locator('.rp-dialog');
+  await retry.locator('.rp-release', { hasText: 'Already failed' }).waitFor();
+  assert((await retry.locator('.rp-release').last().innerText()).includes('Already failed'), 'failed release sorts last');
+  await retry.locator('.rp-health summary').waitFor();
   await page.locator('.rp-dialog .rp-close').click();
+  await ok('POST', '/ReleasePicker/Cancel', { QueueId: 11, Blocklist: true });
   await ok('POST', '/ReleasePicker/Dismiss', { MovieId: 1 });
   await page.setViewportSize({ width: 1280, height: 900 });
 }

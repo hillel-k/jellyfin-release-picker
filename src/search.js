@@ -30,6 +30,21 @@
     failed: ['Request failed. Check Radarr before retrying.', 'La requête a échoué. Vérifiez Radarr avant de réessayer.'],
     grabbed: ['Sent to download client', 'Envoyé au client'], imported: ['Imported', 'Importé'], downloadFailed: ['Download failed', 'Échec du téléchargement'],
     stillOpen: ['This request is still open.', 'Cette demande est toujours ouverte.'],
+    failedBefore: ['Already failed', 'A déjà échoué'], caution: ['Caution', 'Prudence'], noIssue: ['No known issue', 'Aucun problème connu'],
+    fresh: ['posted less than 2 h ago, may still be uploading', 'publiée il y a moins de 2 h, peut-être incomplète'],
+    old: ['very old, may have expired at your provider', 'très ancienne, peut avoir expiré chez votre fournisseur'],
+    thin: ['unusually small for its resolution', 'anormalement petite pour sa résolution'],
+    unreliable: ['downloads failed from this indexer', 'téléchargements échoués avec cet indexeur'],
+    healthNote: ['Radarr cannot check that a Usenet post is complete. These are warnings from past results and the post itself.', 'Radarr ne peut pas vérifier qu’un envoi Usenet est complet. Ce sont des indices tirés des résultats passés et de l’envoi.'],
+    expired: ['This list may have expired. Search again.', 'Cette liste a peut-être expiré. Relancez la recherche.'],
+    unsure: ['Radarr did not answer in time. Check Requests before retrying.', 'Radarr n’a pas répondu à temps. Vérifiez Demandes avant de réessayer.'],
+    next: ['Choose another release', 'Choisir une autre version'], view: ['View in Requests', 'Voir dans Demandes'],
+    watching: ['Following the download…', 'Suivi du téléchargement…'], seconds: ['s elapsed', 's écoulées'],
+    sentState: ['Sent, not in the queue yet', 'Envoyé, pas encore dans la file'], lost: ['Disappeared from the download client', 'Disparu du client de téléchargement'],
+    cancel: ['Cancel download', 'Annuler'], cancelBlock: ['Cancel and block this release', 'Annuler et bloquer cette version'],
+    badFile: ['Bad file: block it', 'Mauvais fichier : bloquer'], unmonitor: ['Stop Radarr monitoring', 'Ne plus surveiller dans Radarr'],
+    monitored: ['Radarr is monitoring this movie and may download on its own.', 'Radarr surveille ce film et peut télécharger seul.'],
+    sure: ['Press again to confirm', 'Appuyez encore pour confirmer'], radarrWarns: ['Radarr reports a problem', 'Radarr signale un problème'],
     ignored: ['Download ignored', 'Téléchargement ignoré'], deleted: ['File deleted', 'Fichier supprimé'], renamed: ['File renamed', 'Fichier renommé']
   };
   function t(key) { return WORDS[key] ? WORDS[key][FR ? 1 : 0] : key; }
@@ -111,6 +126,7 @@
     '.rp-view{position:fixed;left:0;right:0;bottom:0;z-index:1000;overflow:auto;padding:1em max(1em,4vw) 3em}',
     '.rp-card-row{display:flex;gap:1em;align-items:flex-start;padding:.8em 0;border-bottom:1px solid rgba(128,128,128,.22)}',
     '.rp-poster{width:4.5em;border-radius:.3em;flex:0 0 auto}.rp-head .rp-poster{width:5.5em;margin-right:1em}.rp-card-row progress{width:min(28em,100%);height:.6em}',
+    '[data-problems]::after{content:attr(data-problems);background:#d9453d;color:#fff;border-radius:1em;padding:0 .4em;margin-left:.2em;font-size:.75em;line-height:1.5}',
     '.rp-nav{display:inline-flex;align-items:center;gap:.35em;color:inherit;text-decoration:none;cursor:pointer}',
     '@media (max-width:600px){.rp-box.dialog{width:100vw;height:100dvh;border-radius:0}.rp-release{flex-wrap:wrap}.rp-release .raised{width:100%;min-height:44px}.rp-head p{display:none}.rp-head .rp-poster{width:3em;margin-right:.7em}.rp-head .rp-bar{flex-wrap:nowrap;overflow-x:auto;padding-bottom:.3em}.rp-head .rp-bar>*{flex:0 0 auto}.rp-head .rp-bar .raised{padding:.4em .8em}.rp-head h2{font-size:1.2em}}'
   ].join(''), document.head);
@@ -147,13 +163,25 @@
       audio: has('ATMOS') ? 'Atmos' : has('TRUEHD') ? 'TrueHD' : has('DTS HD|DTSHD') ? 'DTS-HD' : has('DTS') ? 'DTS' : ''
     };
   }
+  function health(r, d) {
+    if (r.failedBefore) return { level: 2, label: t('failedBefore'), reasons: [] };
+    var reasons = [];
+    var hours = (r.age || 0) * 24;
+    if (r.protocol === 'usenet' && r.ageHours !== undefined && r.ageHours !== null) hours = r.ageHours;
+    if (r.protocol === 'usenet' && r.ageHours !== undefined && r.ageHours !== null && hours < 2) reasons.push(t('fresh'));
+    if (r.protocol === 'usenet' && r.age > 2500) reasons.push(t('old'));
+    var minimum = { 720: 1.2, 1080: 2, 2160: 6 }[d.resolution];
+    if (minimum && r.runtime > 0 && r.size * 8 / (r.runtime * 60) / 1e6 < minimum) reasons.push(t('thin'));
+    if (r.indexerTotal >= 5 && r.indexerFailed / r.indexerTotal >= 0.4) reasons.push(r.indexerFailed + ' / ' + r.indexerTotal + ' ' + t('unreliable'));
+    return reasons.length ? { level: 1, label: t('caution'), reasons: reasons } : { level: 0, label: t('noIssue'), reasons: [] };
+  }
   // Accepted, alive, watchable, HD, French, then 1080p / 720p / 4K, then the smallest file that is not suspiciously small.
   function bestKey(item) {
     var r = item.release, d = item.info;
     var rank = { 1080: 0, 720: 1, 2160: 2 }[d.resolution];
     var floor = { 1080: 1.5, 720: 0.7, 2160: 4 }[d.resolution] || 0;
-    return [r.rejected ? 1 : 0, r.protocol === 'torrent' && !r.seeders ? 1 : 0, d.junk ? 1 : 0,
-      d.resolution >= 720 ? 0 : 1, -d.french, rank === undefined ? 3 : rank, r.size < floor * 1073741824 ? 1 : 0, r.size];
+    return [r.failedBefore ? 1 : 0, r.rejected ? 1 : 0, r.protocol === 'torrent' && !r.seeders ? 1 : 0, d.junk ? 1 : 0,
+      d.resolution >= 720 ? 0 : 1, -d.french, rank === undefined ? 3 : rank, health(r, d).level, r.size < floor * 1073741824 ? 1 : 0, r.size];
   }
   function compare(a, b) {
     for (var i = 0; i < a.length; i++) if (a[i] !== b[i]) return a[i] < b[i] ? -1 : 1;
@@ -170,17 +198,19 @@
 
   /* ---------- Release picker dialog ---------- */
 
-  var dialog = null, opener = null, cache = {}, onGrab = null;
+  var dialog = null, opener = null, cache = {}, pending = {}, onGrab = null, timers = [];
 
   function close() {
     if (!dialog) return;
+    timers.forEach(clearInterval);
+    timers = [];
     dialog.remove();
     dialog = null;
     document.body.style.overflow = '';
     if (opener && opener.isConnected) opener.focus();
   }
 
-  function open(movie) {
+  function open(movie, startNow) {
     close();
     opener = document.activeElement;
     var overlay = dialog = el('div', null, document.body, 'rp-overlay rp-dialog');
@@ -210,22 +240,66 @@
     var controls = el('div', null, head);
     var scroll = el('div', null, box, 'rp-scroll');
 
+    function search() {
+      if (!pending[movie.tmdbId]) {
+        var request = api('Movies', { TmdbId: movie.tmdbId }).then(function (added) {
+          return api('Releases?movieId=' + added.id);
+        }).then(function (releases) {
+          // Radarr keeps a search for 30 minutes; keep ours a little shorter.
+          cache[movie.tmdbId] = { at: Date.now(), items: releases.map(function (r) { return { release: r, info: describe(r) }; }) };
+        });
+        pending[movie.tmdbId] = { at: Date.now(), done: request };
+        request.catch(function () {}).then(function () { delete pending[movie.tmdbId]; });
+      }
+      return pending[movie.tmdbId];
+    }
     function load() {
       controls.textContent = '';
       scroll.textContent = '';
-      status.textContent = t('asking');
-      var current = dialog;
-      api('Movies', { TmdbId: movie.tmdbId }).then(function (added) {
-        return api('Releases?movieId=' + added.id);
-      }).then(function (releases) {
-        // Radarr keeps a search for 30 minutes; keep ours a little shorter.
-        cache[movie.tmdbId] = { at: Date.now(), items: releases.map(function (r) { return { release: r, info: describe(r) }; }) };
+      var current = dialog, running = search();
+      function elapsed() {
+        status.textContent = t('asking') + ' ' + Math.round((Date.now() - running.at) / 1000) + ' ' + t('seconds');
+      }
+      elapsed();
+      var clock = setInterval(elapsed, 1000);
+      timers.push(clock);
+      running.done.then(function () {
+        clearInterval(clock);
         if (dialog === current) show();
       }).catch(function (e) {
+        clearInterval(clock);
         if (dialog !== current) return;
         status.textContent = e.message;
+        radarrWarnings(scroll);
         button(t('again'), scroll, load, 'button-submit block rp-choose');
       });
+    }
+    // After a grab, say what happens to it: a Usenet job can abort within a minute.
+    var watching = null;
+    function watch() {
+      var line = head.querySelector('.rp-watch') || el('div', null, head, 'rp-watch');
+      line.setAttribute('role', 'status');
+      line.textContent = t('watching');
+      var started = Date.now();
+      clearInterval(watching);
+      watching = setInterval(function () {
+        if (Date.now() - started > 5 * 60000) { clearInterval(watching); return; }
+        api('Requests').then(function (movies) {
+          var found = movies.filter(function (m) { return m.tmdbId === movie.tmdbId; })[0];
+          if (!found || !line.isConnected) return;
+          line.textContent = t(found.state === 'sent' ? 'sentState' : found.state)
+            + (typeof found.progress === 'number' ? ' · ' + found.progress + '%' : '') + (found.detail ? ' · ' + found.detail : '');
+          if (['downloadFailed', 'attention', 'lost'].indexOf(found.state) >= 0) {
+            line.style.color = '#f47067';
+            button(t('next'), line, function () { line.remove(); delete cache[movie.tmdbId]; load(); }, 'button-submit rp-next').style.marginLeft = '1em';
+            clearInterval(watching);
+          }
+        }).catch(function () {});
+      }, 5000);
+      timers.push(watching);
+      if (!head.querySelector('.rp-view-requests')) {
+        button(t('view'), head, function () { close(); location.hash = VIEW; }, 'rp-view-requests');
+      }
     }
     function show() {
       var items = cache[movie.tmdbId].items;
@@ -233,11 +307,16 @@
       scroll.textContent = '';
       status.textContent = items.length ? '' : t('none');
       if (!items.length) button(t('again'), scroll, load, 'button-submit block rp-choose');
-      else releaseList(controls, scroll, status, items, load);
+      else {
+        radarrWarnings(controls);
+        releaseList(controls, scroll, status, items, load, watch);
+      }
     }
 
     if (cache[movie.tmdbId] && Date.now() - cache[movie.tmdbId].at < 20 * 60000) {
       show();
+    } else if (startNow || pending[movie.tmdbId]) {
+      load();
     } else {
       if (movie.overview) el('p', movie.overview, scroll);
       // Adding to Radarr changes something, so it waits for an explicit press.
@@ -245,7 +324,18 @@
     }
   }
 
-  function releaseList(controls, scroll, status, items, reload) {
+  function radarrWarnings(parent) {
+    api('Health').then(function (problems) {
+      var serious = (problems || []).filter(function (p) { return p.type === 'error' || p.type === 'warning'; });
+      if (!serious.length || !parent.isConnected) return;
+      var note = el('details', null, parent, 'rp-health');
+      note.style.cssText = 'margin:.4em 0;color:#e3b341';
+      el('summary', '⚠ ' + t('radarrWarns') + ' (' + serious.length + ')', note);
+      serious.forEach(function (p) { el('div', p.message, note).style.fontSize = '.9em'; });
+    }).catch(function () {});
+  }
+
+  function releaseList(controls, scroll, status, items, reload, watch) {
     var defaults = { fr: false, multi: false, r1080: false, r720: false, r2160: false, hideJunk: true, accepted: false, max: 0, sort: 'best' };
     var f = Object.assign({}, defaults, stored('releasePickerFilters', {}));
     var text = '', shown = 25;
@@ -263,7 +353,7 @@
       ['accepted', t('accepted')]
     ];
     function changed() {
-      localStorage.setItem('releasePickerFilters', JSON.stringify(f));
+      try { localStorage.setItem('releasePickerFilters', JSON.stringify(f)); } catch (e) { /* private mode */ }
       shown = 25;
       draw();
     }
@@ -283,7 +373,7 @@
       });
       var max = el('select', null, bar, 'rp-field rp-max');
       max.setAttribute('aria-label', t('anySize'));
-      [0, 5, 10, 20, 40].forEach(function (g) { el('option', g ? '≤ ' + g + ' ' + t('size') : t('anySize'), max).value = g; });
+      [0, 2, 3, 5, 10, 20, 40].forEach(function (g) { el('option', g ? '≤ ' + g + ' ' + t('size') : t('anySize'), max).value = g; });
       max.value = f.max;
       max.addEventListener('change', function () { f.max = Number(max.value); changed(); });
       var sort = el('select', null, bar, 'rp-field rp-sort');
@@ -339,7 +429,15 @@
       banner();
       var rows = el('ul', null, scroll);
       rows.style.cssText = 'list-style:none;margin:0;padding:0';
-      list.slice(0, shown).forEach(function (item) { releaseRow(el('li', null, rows, 'rp-release'), status, item, item === best); });
+      list.slice(0, shown).forEach(function (item) {
+        releaseRow(el('li', null, rows, 'rp-release'), status, item, item === best, function () {
+          // Redraw from the item's state, so a re-sort during a grab cannot leave a dead row.
+          var position = scroll.scrollTop;
+          draw();
+          scroll.scrollTop = position;
+        }, watch);
+      });
+      if (list.length) el('div', t('healthNote'), scroll, 'fieldDescription');
       if (!list.length) {
         el('p', t('noMatch'), scroll);
         button(t('reset'), scroll, function () {
@@ -364,7 +462,7 @@
     var node = el('span', text, parent, 'rp-badge');
     if (color) node.style.background = color;
   }
-  function releaseRow(row, status, item, best) {
+  function releaseRow(row, status, item, best, redraw, watch) {
     var r = item.release, d = item.info;
     var main = el('div', null, row, 'rp-main');
     var line = el('div', null, main, 'rp-line');
@@ -379,6 +477,10 @@
     el('strong', gigabytes(r.size), line, 'rp-size').style.marginLeft = '.4em';
     el('span', [r.protocol === 'torrent' ? (r.seeders || 0) + ' ' + t('seed') : r.protocol, r.indexer, Math.round(r.age || 0) + ' ' + t('days')]
       .filter(Boolean).join(' · '), line).style.cssText = 'font-size:.85em;opacity:.7';
+
+    var h = health(r, d);
+    var mark = el('div', ['●', h.label, h.reasons.length ? '— ' + h.reasons.join('; ') : ''].join(' '), main, 'rp-healthmark');
+    mark.style.cssText = 'font-size:.85em;margin-top:.2em;color:' + ['#57ab5a', '#e3b341', '#f47067'][h.level];
 
     var name = el('button', r.title, main, 'rp-name');
     name.type = 'button';
@@ -395,33 +497,38 @@
     error.setAttribute('role', 'alert');
     error.style.cssText = 'color:#f47067;font-size:.9em';
 
-    // "pending" lives on the item, so re-sorting while a request is out cannot offer the button again.
-    var risky = r.rejected || r.size > 30 * 1073741824;
-    var armed = false;
-    var grab = button(t(item.sent ? 'sent' : item.pending ? 'sending' : r.rejected ? 'anyway' : 'download'), row, function (b) {
+    // Everything about a grab lives on the item, because rows are rebuilt on every sort or filter.
+    var risky = r.rejected || r.failedBefore || r.size > 30 * 1073741824;
+    var label = item.sent ? 'sent' : item.pending ? 'sending' : r.rejected || r.failedBefore ? 'anyway' : 'download';
+    var grab = button(item.armed ? t('confirm') + ' · ' + gigabytes(r.size) : t(label), row, function (b) {
       if (item.pending || item.sent) return;
-      if (risky && !armed) {
-        armed = true;
+      if (risky && !item.armed) {
+        item.armed = true;
         b.firstChild.textContent = t('confirm') + ' · ' + gigabytes(r.size);
         return;
       }
       item.pending = true;
+      item.armed = false;
       item.error = '';
-      error.textContent = '';
-      b.disabled = true;
-      b.firstChild.textContent = t('sending');
+      redraw();
       api('Grab', { Guid: r.guid, IndexerId: r.indexerId }).then(function () {
         item.sent = true;
-        b.firstChild.textContent = t('sent');
         status.textContent = t('sentTo') + ': ' + r.title;
         if (onGrab) onGrab();
+        if (watch) watch();
       }).catch(function (e) {
-        armed = false;
-        item.error = error.textContent = e.message;
-        b.disabled = false;
-        b.firstChild.textContent = t(r.rejected ? 'anyway' : 'download');
-      }).then(function () { item.pending = false; });
-    }, (r.rejected ? 'rp-grab' : 'button-submit rp-grab'));
+        // After a timeout the grab may have gone through: do not offer it again.
+        if (/did not answer in time/.test(e.message)) {
+          item.sent = true;
+          item.error = t('unsure');
+        } else {
+          item.error = (/answered 404/.test(e.message) ? t('expired') + ' ' : '') + e.message;
+        }
+      }).then(function () {
+        item.pending = false;
+        redraw();
+      });
+    }, (r.rejected || r.failedBefore ? 'rp-grab' : 'button-submit rp-grab'));
     grab.disabled = Boolean(item.sent || item.pending);
     grab.setAttribute('aria-label', t('download') + ' ' + (d.resolution || '') + ' ' + gigabytes(r.size) + ' ' + r.title);
   }
@@ -429,7 +536,7 @@
   /* ---------- Requests view, inside the normal Jellyfin layout ---------- */
 
   var view = null;
-  var GROUPS = [['attention', ['attention', 'downloadFailed']], ['progress', ['downloading', 'queued', 'paused', 'importing']], ['waiting', ['waiting']], ['done', ['downloaded']]];
+  var GROUPS = [['attention', ['attention', 'downloadFailed', 'lost']], ['progress', ['sent', 'downloading', 'queued', 'paused', 'importing']], ['waiting', ['waiting']], ['done', ['downloaded']]];
 
   function closeView() {
     if (!view) return;
@@ -449,28 +556,36 @@
     button(t('refresh'), head, function () { load(true); }, 'rp-refresh').style.marginLeft = '1em';
     var status = el('div', '', node, 'fieldDescription rr-status');
     status.setAttribute('role', 'status');
+    var actionStatus = el('div', '', node, 'rr-action');
+    actionStatus.setAttribute('role', 'alert');
+    actionStatus.style.color = '#f47067';
+    radarrWarnings(node);
     var groups = el('div', null, node);
     var historyBox = el('details', null, node);
     historyBox.open = true;
     el('summary', t('history'), historyBox).style.cssText = 'font-size:1.3em;cursor:pointer;margin:1.2em 0 .4em';
     var history = el('div', null, historyBox, 'rr-history');
-    var loading = false, ticks = 0, signature = '';
+    var loading = false, again = false, ticks = 0, signature = '', historySignature = '', live = {};
     var state = view = { node: node };
 
     function load(withHistory) {
-      if (loading) return;
+      // A refresh asked for during a poll runs right after it instead of being dropped.
+      if (loading) { again = again || Boolean(withHistory); return; }
       loading = true;
       api('Requests').then(function (movies) {
         loading = false;
         if (view !== state) return;
         status.textContent = movies.length ? '' : t('empty');
         updated.textContent = t('updated') + ' ' + new Date().toLocaleTimeString();
-        // Only redraw when something changed, so focus and posters stay put.
-        var next = JSON.stringify(movies);
+        // Only rebuild when something other than progress changed, so focus and posters stay put.
+        var next = JSON.stringify(movies, function (key, value) { return key === 'progress' || key === 'timeLeft' ? undefined : value; });
         if (next !== signature) { signature = next; drawGroups(movies); }
+        else movies.forEach(function (m) { if (live[m.movieId]) live[m.movieId](m); });
+        if (again) { again = false; load(true); }
       }).catch(function (e) { loading = false; status.textContent = e.message || t('loadError'); });
       if (withHistory) api('History').then(function (events) {
-        if (view !== state) return;
+        if (view !== state || JSON.stringify(events) === historySignature) return;
+        historySignature = JSON.stringify(events);
         history.textContent = events.length ? '' : t('noHistory');
         events.forEach(function (event) {
           var row = el('div', null, history, 'rp-card-row');
@@ -488,10 +603,34 @@
     // Search afresh: the cached list still shows the failed release as sent.
     function retry(movie) {
       delete cache[movie.tmdbId];
-      open(movie);
+      open(movie, true);
+    }
+    // Destructive actions need a second press.
+    function action(label, parent, path, body, extra, confirm) {
+      var armed = false;
+      button(label, parent, function (b) {
+        if (confirm && !armed) { armed = true; b.firstChild.textContent = t('sure'); return; }
+        b.disabled = true;
+        actionStatus.textContent = '';
+        api(path, body).then(function () { signature = ''; load(true); }).catch(function (e) {
+          b.disabled = false;
+          armed = false;
+          b.firstChild.textContent = label;
+          actionStatus.textContent = e.message;
+        });
+      }, extra);
+    }
+    // The movie in Jellyfin's own library, matched by TMDB id; otherwise a title search.
+    function openInJellyfin(movie) {
+      ApiClient.getItems(ApiClient.getCurrentUserId(), { searchTerm: movie.title, IncludeItemTypes: 'Movie', Recursive: true, Fields: 'ProviderIds' })
+        .then(function (result) {
+          var match = (result.Items || []).filter(function (i) { return i.ProviderIds && String(i.ProviderIds.Tmdb) === String(movie.tmdbId); })[0];
+          location.hash = match ? '#/details?id=' + match.Id : '#/search?query=' + encodeURIComponent(movie.title);
+        }, function () { location.hash = '#/search?query=' + encodeURIComponent(movie.title); });
     }
     function drawGroups(movies) {
       groups.textContent = '';
+      live = {};
       GROUPS.forEach(function (group) {
         var members = movies.filter(function (m) { return group[1].indexOf(m.state) >= 0; });
         if (!members.length) return;
@@ -504,33 +643,38 @@
       poster(movie.poster, row);
       var body = el('div', null, row, 'rp-main');
       el('div', movie.title + ' (' + movie.year + ')', body).style.fontWeight = '600';
-      el('div', t(movie.state) + (movie.progress === null || movie.progress === undefined ? '' : ' · ' + movie.progress + '%')
-        + (movie.size ? ' · ' + gigabytes(movie.size) : '') + (movie.timeLeft ? ' · ' + movie.timeLeft + ' ' + t('left') : ''), body, 'rr-state');
-      if (typeof movie.progress === 'number') {
-        var bar = el('progress', null, body);
-        bar.max = 100;
-        bar.value = movie.progress;
-        bar.setAttribute('aria-label', movie.title);
+      var stateLine = el('div', null, body, 'rr-state');
+      var bar = typeof movie.progress === 'number' ? el('progress', null, body) : null;
+      if (bar) { bar.max = 100; bar.setAttribute('aria-label', movie.title); }
+      function progress(m) {
+        stateLine.textContent = t(m.state === 'sent' ? 'sentState' : m.state) + (typeof m.progress === 'number' ? ' · ' + m.progress + '%' : '')
+          + (m.size ? ' · ' + gigabytes(m.size) : '') + (m.timeLeft ? ' · ' + m.timeLeft + ' ' + t('left') : '');
+        if (bar) bar.value = m.progress;
       }
+      progress(movie);
+      live[movie.movieId] = progress;
       var detail = movie.detail && movie.client ? movie.client + ': ' + movie.detail : movie.detail;
-      if (movie.state === 'downloadFailed') el('div', t('stillOpen'), body);
+      var failed = movie.state === 'downloadFailed' || movie.state === 'lost';
+      if (failed) el('div', t('stillOpen'), body);
       [movie.release, detail].filter(Boolean).forEach(function (text) { el('div', text, body, 'fieldDescription').style.overflowWrap = 'anywhere'; });
+      if (movie.monitored) el('div', t('monitored'), body).style.color = '#e3b341';
+
       var actions = el('div', null, body, 'rp-bar');
-      if (['waiting', 'attention', 'downloadFailed', 'downloaded'].indexOf(movie.state) >= 0) {
+      if (['waiting', 'attention', 'downloadFailed', 'lost', 'downloaded'].indexOf(movie.state) >= 0) {
         button(t(movie.state === 'waiting' ? 'choose' : 'other'), actions, function () { retry(movie); },
-          (movie.state === 'waiting' || movie.state === 'downloadFailed' ? 'button-submit ' : '') + 'rr-choose');
+          (movie.state === 'waiting' || failed ? 'button-submit ' : '') + 'rr-choose');
+      }
+      if (movie.queueId) {
+        action(t('cancel'), actions, 'Cancel', { QueueId: movie.queueId, Blocklist: false }, 'rr-cancel', true);
+        action(t('cancelBlock'), actions, 'Cancel', { QueueId: movie.queueId, Blocklist: true }, 'rr-block', true);
       }
       if (movie.state === 'downloaded') {
-        button(t('open'), actions, function () { location.hash = '#/search?query=' + encodeURIComponent(movie.title); });
+        button(t('open'), actions, function () { openInJellyfin(movie); });
+        if (movie.grabHistoryId) action(t('badFile'), actions, 'MarkFailed', { HistoryId: movie.grabHistoryId }, 'rr-bad', true);
       }
-      if (['waiting', 'downloadFailed', 'downloaded'].indexOf(movie.state) >= 0) {
-        button(t('remove'), actions, function (b) {
-          b.disabled = true;
-          api('Dismiss', { MovieId: movie.movieId }).then(function () { load(true); }).catch(function (e) {
-            b.disabled = false;
-            status.textContent = e.message;
-          });
-        }, 'rr-remove');
+      if (movie.monitored) action(t('unmonitor'), actions, 'Unmonitor', { MovieId: movie.movieId }, 'rr-unmonitor');
+      if (['waiting', 'downloadFailed', 'lost', 'downloaded'].indexOf(movie.state) >= 0) {
+        action(t('remove'), actions, 'Dismiss', { MovieId: movie.movieId }, 'rr-remove', true);
       }
     }
     state.timer = setInterval(function () { if (!document.hidden) load(++ticks % 3 === 0); }, 10000);
@@ -623,6 +767,20 @@
     });
   }
 
+  var problems = 0, checked = 0;
+  function failureCount() {
+    if (Date.now() - checked > 60000) {
+      checked = Date.now();
+      api('Requests').then(function (movies) {
+        problems = movies.filter(function (m) { return ['attention', 'downloadFailed', 'lost'].indexOf(m.state) >= 0; }).length;
+      }).catch(function () {});
+    }
+    document.querySelectorAll('.rp-nav,.rp-legacy-drawer').forEach(function (n) {
+      if (problems) n.setAttribute('data-problems', problems);
+      else n.removeAttribute('data-problems');
+    });
+  }
+
   /* ---------- Follow the router ---------- */
 
   var address = location.hash, query = '', since = 0;
@@ -642,6 +800,7 @@
     // The address used before 1.4 leads to an empty page now.
     if (/^#\/configurationpage\?name=ReleaseRequests/.test(location.hash)) location.replace(VIEW);
     menus();
+    failureCount();
     if (/^#\/home(\.html)?\?(.*&)?requests=1/.test(location.hash)) {
       if (!view) openView();
       var header = document.querySelector('header.MuiAppBar-root') || document.querySelector('.skinHeader');

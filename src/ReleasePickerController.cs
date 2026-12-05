@@ -14,6 +14,10 @@ public record GrabRequest(string Guid, int IndexerId);
 
 public record DismissRequest(int MovieId);
 
+public record CancelRequest(int QueueId, bool Blocklist);
+
+public record MarkFailedRequest(int HistoryId);
+
 /// <summary>Admin-only proxy to Radarr. The API key never reaches these responses.</summary>
 [ApiController]
 [Route("ReleasePicker")]
@@ -93,10 +97,12 @@ public class ReleasePickerController : ControllerBase
     public Task<ActionResult> Releases([FromQuery] int movieId) => Run(async () =>
     {
         // Only what the picker shows: Radarr's download links can carry indexer API keys.
-        string[] keep = ["guid", "indexerId", "title", "size", "indexer", "protocol", "seeders", "age",
+        string[] keep = ["guid", "indexerId", "title", "size", "indexer", "protocol", "seeders", "age", "ageHours",
             "customFormatScore", "languages", "quality", "rejected", "rejections"];
         var result = new JsonArray();
-        foreach (var release in (await Radarr(HttpMethod.Get, $"release?movieId={movieId}"))!.AsArray())
+        var releases = (await Radarr(HttpMethod.Get, $"release?movieId={movieId}"))!.AsArray();
+        var health = await PastOutcomes(movieId);
+        foreach (var release in releases)
         {
             var slim = new JsonObject();
             foreach (var key in keep)
@@ -104,6 +110,13 @@ public class ReleasePickerController : ControllerBase
                 slim[key] = release![key]?.DeepClone();
             }
 
+            // What is already known to have gone wrong. Radarr cannot tell whether a posting is complete.
+            var indexer = release!["indexer"]?.ToString() ?? string.Empty;
+            var record = health.Indexers.GetValueOrDefault(indexer);
+            slim["failedBefore"] = health.Failed.Contains(Normalize(release["title"]?.ToString()));
+            slim["indexerFailed"] = record.Failed;
+            slim["indexerTotal"] = record.Total;
+            slim["runtime"] = health.Runtime;
             result.Add(slim);
         }
 
@@ -156,15 +169,30 @@ public class ReleasePickerController : ControllerBase
             .Where(m => m!["tags"]?.AsArray().Any(t => t!.GetValue<int>() == tag) == true)
             .OrderByDescending(m => m!["added"]?.ToString(), StringComparer.Ordinal);
         var queue = (await Radarr(HttpMethod.Get, "queue/details"))!.AsArray();
-        var checks = 0;
+        var history = await RecentHistory();
         foreach (var movie in movies)
         {
             var id = movie!["id"]!.GetValue<int>();
-            var item = queue.FirstOrDefault(q => q!["movieId"]?.GetValue<int>() == id);
+            // A stuck old job must not be hidden by a newer one: problems first.
+            var item = queue.Where(q => q!["movieId"]?.GetValue<int>() == id)
+                .OrderBy(q => State(q, false) == "attention" ? 0 : 1)
+                .FirstOrDefault();
             var hasFile = movie["hasFile"]?.GetValue<bool>() == true;
+            var latest = history.FirstOrDefault(r => r["movieId"]?.GetValue<int>() == id
+                && r["eventType"]?.ToString() is "grabbed" or "downloadFailed" or "downloadFolderImported" or "downloadIgnored");
+            var type = latest?["eventType"]?.ToString();
+            var failure = item is null && type is "downloadFailed" or "downloadIgnored" ? latest : null;
+            var state = failure is not null ? "downloadFailed" : State(item, hasFile);
+            if (item is null && !hasFile && type == "grabbed")
+            {
+                // Sent, but neither queued nor failed: new, or removed in the download client.
+                var recent = DateTimeOffset.TryParse(latest!["date"]?.ToString(), out var when)
+                    && DateTimeOffset.UtcNow - when < TimeSpan.FromMinutes(10);
+                state = recent ? "sent" : "lost";
+            }
+
             var size = item?["size"]?.GetValue<double>() ?? 0;
-            // A failed download leaves the queue, so only history says that it failed.
-            var failure = item is null && !hasFile && ++checks <= 30 ? await LastFailure(id) : null;
+            var grab = history.FirstOrDefault(r => r["movieId"]?.GetValue<int>() == id && r["eventType"]?.ToString() == "grabbed");
             result.Add(new JsonObject
             {
                 ["movieId"] = id,
@@ -174,15 +202,19 @@ public class ReleasePickerController : ControllerBase
                 ["overview"] = movie["overview"]?.DeepClone(),
                 ["poster"] = await Poster(movie),
                 ["hasFile"] = hasFile,
-                ["state"] = failure is null ? State(item, hasFile) : "downloadFailed",
+                ["monitored"] = movie["monitored"]?.DeepClone(),
+                ["state"] = state,
+                ["queueId"] = item?["id"]?.DeepClone(),
+                ["grabHistoryId"] = grab?["id"]?.DeepClone(),
                 ["progress"] = size > 0 ? (int)Math.Round(100 * (1 - ((item!["sizeleft"]?.GetValue<double>() ?? 0) / size))) : null,
-                ["release"] = (item?["title"] ?? failure?["sourceTitle"])?.DeepClone(),
+                ["release"] = (item?["title"] ?? latest?["sourceTitle"])?.DeepClone(),
                 ["client"] = (item?["downloadClient"] ?? Client(failure))?.DeepClone(),
                 ["size"] = item?["size"]?.DeepClone(),
                 ["timeLeft"] = item?["timeleft"]?.DeepClone(),
-                ["detail"] = failure?["data"]?["message"]?.DeepClone() ?? item?["errorMessage"]?.DeepClone() ?? (item?["statusMessages"] is JsonArray messages
-                    ? string.Join("; ", messages.SelectMany(m => m!["messages"]?.AsArray() ?? new JsonArray()).Select(m => m!.ToString()))
-                    : null)
+                ["detail"] = failure?["data"]?["message"]?.DeepClone() ?? item?["errorMessage"]?.DeepClone() ?? (
+                    item?["statusMessages"] is JsonArray messages
+                        ? string.Join("; ", messages.SelectMany(m => m!["messages"]?.AsArray() ?? new JsonArray()).Select(m => m!.ToString()))
+                        : null)
             });
         }
 
@@ -202,13 +234,9 @@ public class ReleasePickerController : ControllerBase
         var titles = (await Radarr(HttpMethod.Get, "movie"))!.AsArray()
             .Where(m => m!["tags"]?.AsArray().Any(t => t!.GetValue<int>() == tag) == true)
             .ToDictionary(m => m!["id"]!.GetValue<int>(), m => m!);
-        var pages = await Task.WhenAll(titles.Keys.OrderByDescending(k => k).Take(30)
-            .Select(k => Radarr(HttpMethod.Get, $"history/movie?movieId={k}")));
-        var records = pages.SelectMany(p => p!.AsArray())
-            .OrderByDescending(r => r!["date"]?.ToString(), StringComparer.Ordinal);
-        foreach (var record in records)
+        foreach (var record in await RecentHistory())
         {
-            if (record!["movieId"] is not JsonNode id || !titles.TryGetValue(id.GetValue<int>(), out var movie))
+            if (record["movieId"] is not JsonNode id || !titles.TryGetValue(id.GetValue<int>(), out var movie))
             {
                 continue;
             }
@@ -290,18 +318,84 @@ public class ReleasePickerController : ControllerBase
         return found;
     }
 
+    private static async Task<List<JsonNode>> RecentHistory() =>
+        (await Radarr(HttpMethod.Get, "history?page=1&pageSize=1000&sortKey=date&sortDirection=descending"))!["records"]!
+            .AsArray().Select(r => r!).OrderByDescending(r => r["date"]?.ToString(), StringComparer.Ordinal).ToList();
+
+    private static string Normalize(string? title) =>
+        new((title ?? string.Empty).Where(char.IsLetterOrDigit).Select(char.ToLowerInvariant).ToArray());
+
+    private sealed record Outcomes(HashSet<string> Failed, Dictionary<string, (int Failed, int Total)> Indexers, int Runtime);
+
+    /// <summary>Failed and blocklisted release names, each indexer's record, and the film's length.</summary>
+    private static async Task<Outcomes> PastOutcomes(int movieId)
+    {
+        var failed = new HashSet<string>(StringComparer.Ordinal);
+        var indexers = new Dictionary<string, (int Failed, int Total)>(StringComparer.Ordinal);
+        var runtime = 0;
+        // Health hints are extras: the release list must still show if one of these calls fails.
+        try
+        {
+            var history = await RecentHistory();
+            var broken = history.Where(r => r["eventType"]?.ToString() == "downloadFailed").ToList();
+            failed.UnionWith(broken.Select(r => Normalize(r["sourceTitle"]?.ToString())));
+            var brokenJobs = broken.Select(r => r["downloadId"]?.ToString()).Where(d => !string.IsNullOrEmpty(d)).ToHashSet();
+            foreach (var grab in history.Where(r => r["eventType"]?.ToString() == "grabbed"))
+            {
+                if (grab["data"]?["indexer"]?.ToString() is { Length: > 0 } name)
+                {
+                    var (bad, total) = indexers.GetValueOrDefault(name);
+                    indexers[name] = (bad + (brokenJobs.Contains(grab["downloadId"]?.ToString()) ? 1 : 0), total + 1);
+                }
+            }
+
+            runtime = (await Radarr(HttpMethod.Get, $"movie/{movieId}"))?["runtime"]?.GetValue<int>() ?? 0;
+            foreach (var entry in (await Radarr(HttpMethod.Get, $"blocklist/movie?movieId={movieId}"))!.AsArray())
+            {
+                failed.Add(Normalize(entry!["sourceTitle"]?.ToString()));
+            }
+        }
+        catch (Exception e) when (e is RadarrException or HttpRequestException or TaskCanceledException or JsonException or InvalidOperationException)
+        {
+        }
+
+        failed.Remove(string.Empty);
+        return new Outcomes(failed, indexers, runtime);
+    }
+
+    /// <summary>Radarr's own warnings, such as indexers or the download client being unavailable.</summary>
+    [HttpGet("Health")]
+    public Task<ActionResult> Health() => Run(() => Radarr(HttpMethod.Get, "health"));
+
+    [HttpPost("Cancel")]
+    public Task<ActionResult> Cancel([FromBody] CancelRequest request) => Run(async () =>
+    {
+        var blocklist = request.Blocklist ? "true" : "false";
+        await Radarr(HttpMethod.Delete, $"queue/{request.QueueId}?removeFromClient=true&blocklist={blocklist}&skipRedownload=true");
+        return new JsonObject { ["ok"] = true };
+    });
+
+    /// <summary>"This file is bad": Radarr blocklists the release it came from.</summary>
+    [HttpPost("MarkFailed")]
+    public Task<ActionResult> MarkFailed([FromBody] MarkFailedRequest request) => Run(async () =>
+    {
+        await Radarr(HttpMethod.Post, $"history/failed/{request.HistoryId}");
+        return new JsonObject { ["ok"] = true };
+    });
+
+    [HttpPost("Unmonitor")]
+    public Task<ActionResult> Unmonitor([FromBody] DismissRequest request) => Run(async () =>
+    {
+        await Radarr(HttpMethod.Put, "movie/editor", new JsonObject
+        {
+            ["movieIds"] = new JsonArray(request.MovieId),
+            ["monitored"] = false
+        });
+        return new JsonObject { ["ok"] = true };
+    });
+
     private static JsonNode? Client(JsonNode? record) =>
         record?["data"]?["downloadClientName"] ?? record?["data"]?["downloadClient"];
-
-    /// <summary>The failure record, when the latest download attempt for the movie failed.</summary>
-    private static async Task<JsonNode?> LastFailure(int movieId)
-    {
-        var latest = (await Radarr(HttpMethod.Get, $"history/movie?movieId={movieId}"))!.AsArray()
-            .Where(r => r!["eventType"]?.ToString() is "grabbed" or "downloadFailed" or "downloadFolderImported")
-            .OrderByDescending(r => r!["date"]?.ToString(), StringComparer.Ordinal)
-            .FirstOrDefault();
-        return latest?["eventType"]?.ToString() == "downloadFailed" ? latest : null;
-    }
 
     private static string State(JsonNode? item, bool hasFile)
     {
@@ -313,7 +407,7 @@ public class ReleasePickerController : ControllerBase
         var status = item["status"]?.ToString() ?? string.Empty;
         var tracked = item["trackedDownloadState"]?.ToString() ?? string.Empty;
         var health = item["trackedDownloadStatus"]?.ToString() ?? string.Empty;
-        if (status is "failed" or "warning" || health is "warning" or "error" || tracked is "importBlocked" or "failedPending" or "failed")
+        if (status is "failed" or "warning" or "delay" or "downloadClientUnavailable" or "fallback" || health is "warning" or "error" || tracked is "importBlocked" or "failedPending" or "failed")
         {
             return "attention";
         }
