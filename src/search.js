@@ -580,7 +580,9 @@
       if (bar.querySelector(':scope > .rp-tab')) return;
       var tab = link(bar, favorites.className.replace(/MuiButton-(text|color)Primary/g, '') + ' rp-tab');
       icon('downloading', tab);
-      el('span', t('requests'), tab);
+      tab.title = t('requests');
+      tab.setAttribute('aria-label', t('requests'));
+      tab.style.minWidth = '0';
     });
     // Current side drawer (narrow screens): a row like Favorites.
     document.querySelectorAll('.MuiDrawer-root li > a[href="#/home?tab=1"]').forEach(function (favorites) {
@@ -626,6 +628,8 @@
       document.querySelectorAll('.rp-nav,.rp-legacy-drawer').forEach(function (n) { n.remove(); });
       return;
     }
+    // The address used before 1.4 leads to an empty page now.
+    if (/^#\/configurationpage\?name=ReleaseRequests/.test(location.hash)) location.replace(VIEW);
     menus();
     if (/^#\/home(\.html)?\?(.*&)?requests=1/.test(location.hash)) {
       if (!view) openView();

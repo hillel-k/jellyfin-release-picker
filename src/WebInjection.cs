@@ -20,7 +20,9 @@ public class ServiceRegistrator : IPluginServiceRegistrator
 public class SearchScriptInjector : IStartupFilter
 {
     // Relative to /web/, so it also works behind a Jellyfin base URL.
-    private const string Tag = "<script defer src=\"../ReleasePicker/search.js\"></script>";
+    // The version in the address makes browsers fetch the new script after an update.
+    private static readonly string Tag =
+        $"<script defer src=\"../ReleasePicker/search.js?v={typeof(Plugin).Assembly.GetName().Version}\"></script>";
 
     public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next) => app =>
     {

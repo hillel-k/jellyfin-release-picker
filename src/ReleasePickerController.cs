@@ -30,9 +30,13 @@ public class ReleasePickerController : ControllerBase
     // The web client loads this before anyone signs in. It holds no data; every call it makes is admin-only.
     [HttpGet("search.js")]
     [AllowAnonymous]
-    public ActionResult SearchScript() => File(
-        typeof(Plugin).Assembly.GetManifestResourceStream("Jellyfin.Plugin.ReleasePicker.search.js")!,
-        "text/javascript");
+    public ActionResult SearchScript()
+    {
+        Response.Headers.CacheControl = "no-cache";
+        return File(
+            typeof(Plugin).Assembly.GetManifestResourceStream("Jellyfin.Plugin.ReleasePicker.search.js")!,
+            "text/javascript; charset=utf-8");
+    }
 
     [HttpGet("Options")]
     public Task<ActionResult> Options() => Run(async () => new JsonObject

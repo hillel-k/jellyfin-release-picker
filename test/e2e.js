@@ -26,7 +26,9 @@ async function ok(method, path, body) {
 // The release picker on Jellyfin's own search page, reached by typing like a user.
 async function searchPage(page) {
   const html = await (await fetch(base + '/web/')).text();
-  assert(html.includes('ReleasePicker/search.js'), 'script must be injected into index.html');
+  assert(/ReleasePicker\/search\.js\?v=1\.4\.2\.0/.test(html), 'versioned script must be injected into index.html');
+  const script = await fetch(base + '/ReleasePicker/search.js');
+  assert.strictEqual(script.headers.get('cache-control'), 'no-cache');
   await page.evaluate(() => { location.hash = '#/search'; });
   await page.locator('#searchPage input').first().fill('Test Movie');
   await page.locator('.rp-card').click();
@@ -56,8 +58,15 @@ async function requestsPage(page) {
     const nav = page.locator(selector + ':visible');
     await nav.waitFor();
     assert.strictEqual(await nav.count(), 1, `one ${selector} entry`);
+    assert.strictEqual((await nav.innerText()).trim().replace('downloading', ''), '', 'icon only');
+    assert.strictEqual(await nav.getAttribute('aria-label') || await nav.getAttribute('title'), 'Requests');
     await nav.click();
     await page.locator('#rpRequests .rr-item').waitFor();
+    await page.evaluate(() => { location.hash = '#/home'; });
+    await page.locator('#rpRequests').waitFor({ state: 'detached' });
+    await page.evaluate(() => { location.hash = '#/configurationpage?name=ReleaseRequests'; });
+    await page.locator('#rpRequests .rr-item').waitFor();
+    assert(page.url().endsWith('#/home?requests=1'), 'old address must redirect');
     await page.evaluate(() => { location.hash = '#/home'; });
     await page.locator('#rpRequests').waitFor({ state: 'detached' });
   }
