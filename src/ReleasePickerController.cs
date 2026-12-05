@@ -142,6 +142,56 @@ public class ReleasePickerController : ControllerBase
         return result;
     });
 
+    /// <summary>What Radarr recorded for the movies picked through this plugin, newest first.</summary>
+    [HttpGet("History")]
+    public Task<ActionResult> History() => Run(async () =>
+    {
+        var result = new JsonArray();
+        if (await TagId() is not int tag)
+        {
+            return result;
+        }
+
+        var titles = (await Radarr(HttpMethod.Get, "movie"))!.AsArray()
+            .Where(m => m!["tags"]?.AsArray().Any(t => t!.GetValue<int>() == tag) == true)
+            .ToDictionary(m => m!["id"]!.GetValue<int>(), m => $"{m!["title"]} ({m["year"]})");
+        var page = await Radarr(HttpMethod.Get, "history?page=1&pageSize=500&sortKey=date&sortDirection=descending");
+        foreach (var record in page!["records"]!.AsArray())
+        {
+            if (record!["movieId"] is not JsonNode id || !titles.TryGetValue(id.GetValue<int>(), out var title))
+            {
+                continue;
+            }
+
+            var type = record["eventType"]?.ToString();
+            result.Add(new JsonObject
+            {
+                ["title"] = title,
+                ["event"] = type switch
+                {
+                    "grabbed" => "Sent to download client",
+                    "downloadFolderImported" => "Imported",
+                    "downloadFailed" => "Download failed",
+                    "downloadIgnored" => "Download ignored",
+                    "movieFileDeleted" => "File deleted",
+                    "movieFileRenamed" => "File renamed",
+                    _ => type
+                },
+                ["date"] = record["date"]?.DeepClone(),
+                ["release"] = record["sourceTitle"]?.DeepClone(),
+                ["quality"] = record["quality"]?["quality"]?["name"]?.DeepClone(),
+                // Only the failure message: other history data can hold indexer links with keys.
+                ["detail"] = type == "downloadFailed" ? record["data"]?["message"]?.DeepClone() : null
+            });
+            if (result.Count == 50)
+            {
+                break;
+            }
+        }
+
+        return result;
+    });
+
     private static string State(JsonNode? item, bool hasFile)
     {
         if (item is null)

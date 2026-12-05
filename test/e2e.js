@@ -43,11 +43,25 @@ async function searchPage(page) {
 }
 
 async function requestsPage(page) {
-  await page.evaluate(() => { location.hash = '#/configurationpage?name=ReleaseRequests'; });
+  // Reached from the nav bar on the home screen, in the default header and in the legacy one.
+  for (const layout of ['', 'desktop-legacy']) {
+    await page.evaluate(value => { localStorage.setItem('layout', value); location.hash = '#/home'; }, layout);
+    await page.reload();
+    const nav = page.locator('.rp-nav:visible');
+    await nav.waitFor();
+    assert.strictEqual(await nav.count(), 1, `one Requests button (${layout || 'default'} layout)`);
+      await nav.click();
+    await page.locator('#releaseRequestsPage').getByText('1 requested.').waitFor();
+  }
+  await page.evaluate(() => { localStorage.removeItem('layout'); });
+  await page.reload();
   const requests = page.locator('#releaseRequestsPage');
   await requests.getByText('1 requested.').waitFor();
   assert.strictEqual(await requests.locator('.rr-state').innerText(), 'Downloading · 50%');
   assert.strictEqual(await requests.locator('.rr-choose').count(), 0);
+  await requests.getByText('Sent to download client').waitFor();
+  const history = await ok('GET', '/ReleasePicker/History');
+  assert(!JSON.stringify(history).includes('secret'), 'history must not pass indexer links through');
 }
 
 // Screenshots of the real Jellyfin UI, with made-up search and release data.
@@ -92,6 +106,12 @@ async function preview(page, ui) {
   await page.reload();
   await page.getByText('3 requested.').waitFor();
   await page.screenshot({ path: 'preview/5-requests.png' });
+  await page.evaluate(() => { location.hash = '#/home'; });
+  await page.reload();
+  await page.locator('.rp-nav:visible').waitFor();
+  await page.screenshot({ path: 'preview/6-nav-bar.png' });
+  await page.evaluate(() => { location.hash = '#/configurationpage?name=ReleaseRequests'; });
+  await page.getByText('3 requested.').waitFor();
   await page.locator('#releaseRequestsPage .rr-choose').click();
   await page.locator('.rp-dialog .rp-choose').waitFor();
 }

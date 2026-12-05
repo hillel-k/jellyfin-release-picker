@@ -150,6 +150,34 @@
     shown = null;
   }
 
+  // A "Requests" button beside the search button, in both the current and the legacy header.
+  function navButton() {
+    var anchors = document.querySelectorAll('header a[href^="#/search"], .headerRight .headerSearchButton');
+    if (!anchors.length) return;
+    isAdmin().then(function (yes) {
+      if (!yes) {
+        document.querySelectorAll('.rp-nav').forEach(function (n) { n.remove(); });
+        return;
+      }
+      anchors.forEach(function (search) {
+        // The modern header wraps the search link in a tooltip element or places it directly in a box.
+        var parent = search.parentNode;
+        if (!parent || parent.querySelector(':scope > .rp-nav')) return;
+        var link = el('a', undefined, undefined, 'rp-nav headerButton headerButtonRight');
+        link.href = '#/configurationpage?name=ReleaseRequests';
+        link.title = 'Release Requests';
+        link.setAttribute('aria-label', 'Release Requests');
+        link.style.cssText = 'display:inline-flex;align-items:center;gap:.3em;padding:0 .6em;color:inherit;text-decoration:none;vertical-align:middle';
+        el('span', undefined, link, 'material-icons downloading').setAttribute('aria-hidden', 'true');
+        el('span', 'Requests', link, 'rp-nav-label');
+        parent.insertBefore(link, search);
+      });
+    });
+  }
+  var style = el('style', '@media (max-width: 600px) { .rp-nav-label { display: none; } }', document.head);
+  style.setAttribute('data-rp', '1');
+  setInterval(navButton, 1000);
+
   // The requests page reuses the picker.
   window.ReleasePickerOpen = open;
 

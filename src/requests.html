@@ -6,6 +6,9 @@
     </div>
     <div class="fieldDescription rr-status" role="status"></div>
     <div class="paperList rr-list"></div>
+    <h2 class="sectionTitle">History</h2>
+    <div class="fieldDescription rr-history-status"></div>
+    <div class="paperList rr-history"></div>
   </div></div>
   <script type="text/javascript">
   (function () {
@@ -49,8 +52,26 @@
         });
       }
     }
+    function loadHistory() {
+      ApiClient.ajax({ url: ApiClient.getUrl('ReleasePicker/History'), type: 'GET', dataType: 'json' }).then(function (events) {
+        $('.rr-history').textContent = '';
+        $('.rr-history-status').textContent = events.length ? '' : 'No history yet.';
+        events.forEach(function (event) {
+          var item = el('div', undefined, $('.rr-history'), 'listItem listItem-border');
+          el('span', undefined, item, 'listItemIcon material-icons history').setAttribute('aria-hidden', 'true');
+          var body = el('div', undefined, item, 'listItemBody three-line');
+          body.style.overflowWrap = 'anywhere';
+          el('div', event.title + ' · ' + event.event, body, 'listItemBodyText');
+          [[new Date(event.date).toLocaleString(), event.quality].filter(Boolean).join(' · '), event.release, event.detail]
+            .filter(Boolean).forEach(function (text) {
+              el('div', text, body, 'listItemBodyText secondary').style.whiteSpace = 'normal';
+            });
+        });
+      }).catch(function () { $('.rr-history-status').textContent = 'Could not load history.'; });
+    }
     function load() {
       if (loading) return;
+      loadHistory();
       loading = true;
       ApiClient.ajax({ url: ApiClient.getUrl('ReleasePicker/Requests'), type: 'GET', dataType: 'json' }).then(function (movies) {
         loading = false;
