@@ -22,14 +22,14 @@ http.createServer((req, res) => {
     if (route === 'GET movie') return send(200, movies);
     if (route === 'POST movie') { const m = { ...JSON.parse(body), id: 1 }; movies.push(m); return send(201, m); }
     if (route === 'GET release') return send(200, [
-      { guid: 'good', indexerId: 1, title: 'Test.Movie.2020.1080p', size: 8e9, indexer: 'Fake', protocol: 'torrent', seeders: 12, quality: { quality: { name: 'Bluray-1080p' } } },
+      { guid: 'good', downloadUrl: 'http://secret', indexerId: 1, title: 'Test.Movie.2020.1080p', size: 8e9, indexer: 'Fake', protocol: 'torrent', seeders: 12, quality: { quality: { name: 'Bluray-1080p' } } },
       { guid: 'bad', indexerId: 1, title: '<img src=x onerror=alert(1)>', size: 1e9, indexer: 'Fake', protocol: 'usenet', rejected: true, rejections: ['Not wanted'] }]);
     if (route === 'POST release') {
       if (JSON.parse(body).guid !== 'good') return send(404, { message: 'Release not in cache' });
       queue[0] = { movieId: 1, title: 'Test.Movie.2020.1080p', status: 'downloading', size: 8e9, sizeleft: 4e9 };
       return send(200, {});
     }
-    if (route === 'GET history') return send(200, { records: queue.length ? [{ movieId: 1, eventType: 'grabbed', date: '2026-01-01T10:00:00Z', sourceTitle: 'Test.Movie.2020.1080p', data: { downloadUrl: 'http://secret' } }] : [] });
+    if (route === 'GET history/movie') return send(200, queue.length ? [{ movieId: 1, eventType: 'grabbed', date: '2026-01-01T10:00:00Z', sourceTitle: 'Test.Movie.2020.1080p', data: { downloadUrl: 'http://secret' } }] : []);
     if (route === 'GET tag') return send(200, tags);
     if (route === 'POST tag') { tags.push({ id: 7, label: JSON.parse(body).label }); return send(201, tags[0]); }
     if (route === 'PUT movie/editor') return send(202, []);

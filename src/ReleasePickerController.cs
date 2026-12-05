@@ -11,6 +11,8 @@ public record AddRequest(int TmdbId);
 
 public record GrabRequest(string Guid, int IndexerId);
 
+public record DismissRequest(int MovieId);
+
 /// <summary>Admin-only proxy to Radarr. The API key never reaches these responses.</summary>
 [ApiController]
 [Route("ReleasePicker")]
@@ -83,8 +85,42 @@ public class ReleasePickerController : ControllerBase
     });
 
     [HttpGet("Releases")]
-    public Task<ActionResult> Releases([FromQuery] int movieId) =>
-        Run(() => Radarr(HttpMethod.Get, $"release?movieId={movieId}"));
+    public Task<ActionResult> Releases([FromQuery] int movieId) => Run(async () =>
+    {
+        // Only what the picker shows: Radarr's download links can carry indexer API keys.
+        string[] keep = ["guid", "indexerId", "title", "size", "indexer", "protocol", "seeders", "age",
+            "customFormatScore", "languages", "quality", "rejected", "rejections"];
+        var result = new JsonArray();
+        foreach (var release in (await Radarr(HttpMethod.Get, $"release?movieId={movieId}"))!.AsArray())
+        {
+            var slim = new JsonObject();
+            foreach (var key in keep)
+            {
+                slim[key] = release![key]?.DeepClone();
+            }
+
+            result.Add(slim);
+        }
+
+        return result;
+    });
+
+    /// <summary>Takes a movie off the Requests list. Removes only the tag: no files, no movie.</summary>
+    [HttpPost("Dismiss")]
+    public Task<ActionResult> Dismiss([FromBody] DismissRequest request) => Run(async () =>
+    {
+        if (await TagId() is int tag)
+        {
+            await Radarr(HttpMethod.Put, "movie/editor", new JsonObject
+            {
+                ["movieIds"] = new JsonArray(request.MovieId),
+                ["tags"] = new JsonArray(tag),
+                ["applyTags"] = "remove"
+            });
+        }
+
+        return new JsonObject { ["ok"] = true };
+    });
 
     [HttpPost("Grab")]
     public Task<ActionResult> Grab([FromBody] GrabRequest request) => Run(async () =>
@@ -123,6 +159,7 @@ public class ReleasePickerController : ControllerBase
             var size = item?["size"]?.GetValue<double>() ?? 0;
             result.Add(new JsonObject
             {
+                ["movieId"] = id,
                 ["tmdbId"] = movie["tmdbId"]?.DeepClone(),
                 ["title"] = movie["title"]?.DeepClone(),
                 ["year"] = movie["year"]?.DeepClone(),
@@ -133,6 +170,8 @@ public class ReleasePickerController : ControllerBase
                 ["state"] = State(item, hasFile),
                 ["progress"] = size > 0 ? (int)Math.Round(100 * (1 - ((item!["sizeleft"]?.GetValue<double>() ?? 0) / size))) : null,
                 ["release"] = item?["title"]?.DeepClone(),
+                ["size"] = item?["size"]?.DeepClone(),
+                ["timeLeft"] = item?["timeleft"]?.DeepClone(),
                 ["detail"] = item?["errorMessage"]?.DeepClone() ?? (item?["statusMessages"] is JsonArray messages
                     ? string.Join("; ", messages.SelectMany(m => m!["messages"]?.AsArray() ?? new JsonArray()).Select(m => m!.ToString()))
                     : null)
@@ -155,8 +194,11 @@ public class ReleasePickerController : ControllerBase
         var titles = (await Radarr(HttpMethod.Get, "movie"))!.AsArray()
             .Where(m => m!["tags"]?.AsArray().Any(t => t!.GetValue<int>() == tag) == true)
             .ToDictionary(m => m!["id"]!.GetValue<int>(), m => $"{m!["title"]} ({m["year"]})");
-        var page = await Radarr(HttpMethod.Get, "history?page=1&pageSize=500&sortKey=date&sortDirection=descending");
-        foreach (var record in page!["records"]!.AsArray())
+        var pages = await Task.WhenAll(titles.Keys.OrderByDescending(k => k).Take(30)
+            .Select(k => Radarr(HttpMethod.Get, $"history/movie?movieId={k}")));
+        var records = pages.SelectMany(p => p!.AsArray())
+            .OrderByDescending(r => r!["date"]?.ToString(), StringComparer.Ordinal);
+        foreach (var record in records)
         {
             if (record!["movieId"] is not JsonNode id || !titles.TryGetValue(id.GetValue<int>(), out var title))
             {
@@ -169,12 +211,12 @@ public class ReleasePickerController : ControllerBase
                 ["title"] = title,
                 ["event"] = type switch
                 {
-                    "grabbed" => "Sent to download client",
-                    "downloadFolderImported" => "Imported",
-                    "downloadFailed" => "Download failed",
-                    "downloadIgnored" => "Download ignored",
-                    "movieFileDeleted" => "File deleted",
-                    "movieFileRenamed" => "File renamed",
+                    "grabbed" => "grabbed",
+                    "downloadFolderImported" => "imported",
+                    "downloadFailed" => "downloadFailed",
+                    "downloadIgnored" => "ignored",
+                    "movieFileDeleted" => "deleted",
+                    "movieFileRenamed" => "renamed",
                     _ => type
                 },
                 ["date"] = record["date"]?.DeepClone(),
@@ -196,7 +238,7 @@ public class ReleasePickerController : ControllerBase
     {
         if (item is null)
         {
-            return hasFile ? "Downloaded" : "Waiting for you to choose a release";
+            return hasFile ? "downloaded" : "waiting";
         }
 
         var status = item["status"]?.ToString() ?? string.Empty;
@@ -204,20 +246,20 @@ public class ReleasePickerController : ControllerBase
         var health = item["trackedDownloadStatus"]?.ToString() ?? string.Empty;
         if (status is "failed" or "warning" || health is "warning" or "error" || tracked is "importBlocked" or "failedPending" or "failed")
         {
-            return "Needs attention in Radarr";
+            return "attention";
         }
 
         if (tracked is "importPending" or "importing")
         {
-            return "Importing";
+            return "importing";
         }
 
         return status switch
         {
-            "downloading" => "Downloading",
-            "completed" => "Importing",
-            "paused" => "Paused",
-            _ => "Queued"
+            "downloading" => "downloading",
+            "completed" => "importing",
+            "paused" => "paused",
+            _ => "queued"
         };
     }
 

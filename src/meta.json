@@ -5,7 +5,7 @@
   "description": "Search a movie, add it to Radarr, choose the release and download it. Admins only.",
   "owner": "hillel-k",
   "category": "General",
-  "version": "1.3.0.0",
+  "version": "1.4.0.0",
   "targetAbi": "12.0.0.0",
   "status": "Active"
 }

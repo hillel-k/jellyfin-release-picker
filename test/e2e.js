@@ -31,8 +31,12 @@ async function searchPage(page) {
   await page.locator('#searchPage input').first().fill('Test Movie');
   await page.locator('.rp-card').click();
   const dialog = page.locator('.rp-dialog');
-  await dialog.locator('.rp-choose').click();
-  await dialog.getByText('2 releases.').waitFor();
+  // The same movie was searched moments ago, so the cached list shows at once.
+  await dialog.getByText('2 / 2 releases').waitFor();
+  const releases = await ok('GET', '/ReleasePicker/Releases?movieId=1');
+  assert(!JSON.stringify(releases).includes('secret'), 'download links must not reach the browser');
+  await dialog.locator('.rp-again').click();
+  await dialog.getByText('2 / 2 releases').waitFor();
   await dialog.locator('.rp-grab').first().click();
   await dialog.getByText('Sent to download client').waitFor();
   await page.keyboard.press('Escape');
@@ -43,25 +47,33 @@ async function searchPage(page) {
 }
 
 async function requestsPage(page) {
-  // Reached from the nav bar on the home screen, in the default header and in the legacy one.
-  for (const layout of ['', 'desktop-legacy']) {
+  // Reached from the main menu: top tab, narrow-screen drawer, and the legacy header.
+  for (const [layout, width, selector] of [['', 1920, '.rp-tab'], ['desktop-legacy', 1280, '.rp-header']]) {
+    await page.setViewportSize({ width, height: 900 });
     await page.evaluate(value => { localStorage.setItem('layout', value); location.hash = '#/home'; }, layout);
     await page.reload();
-    const nav = page.locator('.rp-nav:visible');
+    const nav = page.locator(selector + ':visible');
     await nav.waitFor();
-    assert.strictEqual(await nav.count(), 1, `one Requests button (${layout || 'default'} layout)`);
-      await nav.click();
-    await page.locator('#releaseRequestsPage').getByText('1 requested.').waitFor();
+    assert.strictEqual(await nav.count(), 1, `one ${selector} entry`);
+    await nav.click();
+    await page.locator('#rpRequests .rr-item').waitFor();
+    await page.evaluate(() => { location.hash = '#/home'; });
+    await page.locator('#rpRequests').waitFor({ state: 'detached' });
   }
   await page.evaluate(() => { localStorage.removeItem('layout'); });
+  await page.setViewportSize({ width: 390, height: 800 });
   await page.reload();
-  const requests = page.locator('#releaseRequestsPage');
-  await requests.getByText('1 requested.').waitFor();
-  assert.strictEqual(await requests.locator('.rr-state').innerText(), 'Downloading · 50%');
+  await page.getByRole('button', { name: /menu/i }).first().click();
+  await page.locator('.rp-drawer').click();
+  const requests = page.locator('#rpRequests');
+  await requests.locator('.rr-state').waitFor();
+  assert((await requests.locator('.rr-state').innerText()).startsWith('Downloading · 50%'));
   assert.strictEqual(await requests.locator('.rr-choose').count(), 0);
   await requests.getByText('Sent to download client').waitFor();
   const history = await ok('GET', '/ReleasePicker/History');
   assert(!JSON.stringify(history).includes('secret'), 'history must not pass indexer links through');
+  await ok('POST', '/ReleasePicker/Dismiss', { MovieId: 1 });
+  await page.setViewportSize({ width: 1280, height: 900 });
 }
 
 // Screenshots of the real Jellyfin UI, with made-up search and release data.
@@ -92,18 +104,22 @@ async function preview(page, ui) {
   await ui.locator('.rp-choose').first().click();
   const dialog = page.locator('.rp-dialog');
   await dialog.locator('.rp-choose').click();
-  await dialog.getByText('6 releases.').waitFor();
-  const sizes = async () => (await dialog.locator('.rp-release strong').allInnerTexts()).map(t => parseFloat(t));
-  assert.deepStrictEqual(await sizes(), [4.2, 6.8, 2.5, 9.7, 18.4, 1.1], 'best match: French 1080p, compact first');
+  await dialog.getByText('5 / 6 releases').waitFor();
+  const sizes = async () => (await dialog.locator('.rp-size').allInnerTexts()).map(t => parseFloat(t));
+  assert.deepStrictEqual(await sizes(), [4.2, 6.8, 2.5, 9.7, 18.4], 'best match: French HD, compact first; CAM hidden');
   assert((await dialog.locator('.rp-release').first().innerText()).includes('Best match'));
-  assert((await dialog.locator('.rp-release').nth(2).innerText()).includes('VOSTFR'));
   await page.screenshot({ path: 'preview/2-releases.png' });
   await dialog.locator('.rp-sort').selectOption('small');
+  assert.deepStrictEqual(await sizes(), [2.5, 4.2, 6.8, 9.7, 18.4]);
+  await dialog.locator('[data-chip=fr]').click();
+  assert.deepStrictEqual(await sizes(), [4.2, 6.8]);
+  await dialog.locator('[data-chip=fr]').click();
+  await dialog.locator('.rp-max').selectOption('5');
+  assert.deepStrictEqual(await sizes(), [2.5, 4.2]);
+  await dialog.locator('.rp-max').selectOption('0');
+  await dialog.locator('[data-chip=hideJunk]').click();
   assert.deepStrictEqual(await sizes(), [1.1, 2.5, 4.2, 6.8, 9.7, 18.4]);
-  await dialog.locator('.rp-sort').selectOption('large');
-  assert.deepStrictEqual(await sizes(), [18.4, 9.7, 6.8, 4.2, 2.5, 1.1]);
-  await dialog.locator('.rp-sort').selectOption('french');
-  assert.deepStrictEqual((await sizes()).slice(0, 3), [4.2, 6.8, 1.1], 'French audio before the rest');
+  await dialog.locator('[data-chip=hideJunk]').click();
   await dialog.locator('.rp-sort').selectOption('best');
   await page.setViewportSize({ width: 390, height: 800 });
   await page.screenshot({ path: 'preview/7-releases-phone.png' });
@@ -113,27 +129,25 @@ async function preview(page, ui) {
   await page.locator('.rp-card').first().waitFor();
   await page.screenshot({ path: 'preview/3-jellyfin-search.png' });
   await page.locator('.rp-card').first().click();
-  await page.locator('.rp-dialog .rp-choose').click();
-  await page.locator('.rp-dialog').getByText('6 releases.').waitFor();
+  await page.locator('.rp-dialog').getByText('5 / 6 releases').waitFor();
   await page.screenshot({ path: 'preview/4-picker.png' });
-  const request = (title, state, progress, release, hasFile = false) =>
-    ({ tmdbId: 42, title, year: 2020, state, progress, release, hasFile });
+  const request = (title, state, progress, release) =>
+    ({ movieId: title.length, tmdbId: 42, title, year: 2020, state, progress, release, size: release ? 6.8e9 : null });
   await page.route('**/ReleasePicker/Requests', json([
-    request('Example Movie', 'Downloading', 63, 'Example.Movie.2020.1080p.BluRay.x264-GROUP'),
-    request('Another Example', 'Waiting for you to choose a release', null, null),
-    request('Finished Example', 'Downloaded', null, null, true)]));
-  await page.evaluate(() => { location.hash = '#/configurationpage?name=ReleaseRequests'; });
-  await page.reload();
-  await page.getByText('3 requested.').waitFor();
+    request('Example Movie', 'downloading', 63, 'Example.Movie.2020.1080p.BluRay.x264-GROUP'),
+    request('Another Example', 'waiting', null, null),
+    request('Finished Example', 'downloaded', null, null)]));
+  await page.evaluate(() => { location.hash = '#/home?requests=1'; });
+  await page.locator('#rpRequests .rr-item').nth(2).waitFor();
+  await page.screenshot({ path: 'preview/5-requests.png' });
+  await page.locator('#rpRequests .rr-choose').first().click();
+  await page.locator('.rp-dialog .rp-box').waitFor();
+  await page.locator('.rp-dialog .rp-close').click();
+  await page.setViewportSize({ width: 1920, height: 900 });
   await page.screenshot({ path: 'preview/5-requests.png' });
   await page.evaluate(() => { location.hash = '#/home'; });
-  await page.reload();
-  await page.locator('.rp-nav:visible').waitFor();
-  await page.screenshot({ path: 'preview/6-nav-bar.png' });
-  await page.evaluate(() => { location.hash = '#/configurationpage?name=ReleaseRequests'; });
-  await page.getByText('3 requested.').waitFor();
-  await page.locator('#releaseRequestsPage .rr-choose').click();
-  await page.locator('.rp-dialog .rp-choose').waitFor();
+  await page.locator('.rp-tab:visible').waitFor();
+  await page.screenshot({ path: 'preview/6-main-menu.png' });
 }
 
 (async () => {
@@ -194,12 +208,14 @@ async function preview(page, ui) {
     await ui.locator('.rp-choose').click();
     const dialog = page.locator('.rp-dialog');
     await dialog.locator('.rp-choose').click();
-    await dialog.getByText('2 releases.').waitFor();
+    await dialog.getByText('2 / 2 releases').waitFor();
     assert.strictEqual(await dialog.locator('img[src="x"]').count(), 0, 'release titles must stay text');
     await dialog.locator('.rp-grab').first().click();
     await dialog.getByText('Sent to download client').waitFor();
+    // A rejected release needs a second press, and its error shows on the row.
     await dialog.locator('.rp-grab').nth(1).click();
-    await dialog.getByText('Release not in cache').waitFor();
+    await dialog.locator('.rp-grab').nth(1).click();
+    await dialog.locator('.rp-error', { hasText: 'Release not in cache' }).waitFor();
     await dialog.locator('.rp-close').click();
     await searchPage(page);
     await requestsPage(page);
