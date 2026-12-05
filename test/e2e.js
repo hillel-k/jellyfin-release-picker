@@ -58,6 +58,7 @@ async function preview(page, ui) {
     release('Example.Movie.2020.1080p.BluRay.x264-GROUP', 'Bluray-1080p', 9.7, 132, 80),
     release('Example.Movie.2020.720p.HDTV.x264-OTHER', 'HDTV-720p', 3.1, 4, 0, ['Quality not wanted in profile'])]));
   await page.setViewportSize({ width: 1280, height: 900 });
+  await page.evaluate(() => { location.hash = '#/configurationpage?name=Release%20Picker'; });
   await page.reload();
   await ui.locator('.rp-term').fill('Example Movie');
   await ui.locator('.rp-term').press('Enter');
