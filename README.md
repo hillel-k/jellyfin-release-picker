@@ -13,6 +13,9 @@ Admins also get a **Download with Radarr** row under Jellyfin's search results: 
 
 To do this the plugin adds one script tag to the web page as Jellyfin serves it. No file on disk is changed.
 
+## Choosing a release
+Each result shows badges (language, resolution, source, codec, HDR, audio). Sort by best match, French first, size or seeders. **Best match** puts usable releases first, then French audio, then 1080p before 720p and 4K, then the smallest file. Badges are read from Radarr's data and the release name, so check the name when it matters.
+
 ## Requests page
 **Requests** in the top bar (or **Release Requests** in the dashboard menu) shows history and lists the movies picked through this plugin and their state: waiting, queued, downloading, importing, downloaded or needs attention. They are tracked by a `release-picker` tag in Radarr, so movies added before 1.2.0 appear once you open **Choose release** on them again.
 

@@ -144,57 +144,8 @@
     });
 
     function choose(movie) {
-      var mine = ++generation;
-      var results = $('.rp-results');
-      results.textContent = '';
-      status('Adding to Radarr and asking your indexers. This can take a minute…');
-      api('Movies', { TmdbId: movie.tmdbId }).then(function (added) {
-        return api('Releases?movieId=' + added.id).then(function (releases) {
-          if (mine === generation) show(movie, added.id, releases);
-        });
-      }).catch(function (e) { if (mine === generation) status(e.message); });
-    }
-
-    function show(movie, movieId, releases) {
-      var results = $('.rp-results');
-      results.textContent = '';
-      var head = el('div', undefined, results, 'sectionTitleContainer flex align-items-center');
-      el('h2', movie.title + ' (' + movie.year + ')', head, 'sectionTitle');
-      button('Download progress', head, function () {
-        api('Queue?movieId=' + movieId).then(function (queue) {
-          status(queue.length ? queue.map(function (q) {
-            var done = q.size ? Math.round(100 * (1 - q.sizeleft / q.size)) : 0;
-            return q.title + ': ' + q.status + ', ' + done + '%';
-          }).join(' | ') : 'Nothing in the Radarr queue for this movie.');
-        }).catch(function (e) { status(e.message); });
-      }).style.marginLeft = '1.5em';
-      status(releases.length ? releases.length + ' releases.' : 'No releases found.');
-      var list = el('div', undefined, results, 'paperList');
-      releases.forEach(function (r) {
-        var row = item(list, r.rejected ? 'warning' : 'file_present', null, [
-          r.title,
-          [
-            r.quality && r.quality.quality && r.quality.quality.name,
-            (r.size / 1073741824).toFixed(2) + ' GB',
-            r.indexer,
-            r.protocol === 'torrent' ? (r.seeders || 0) + ' seeders' : r.protocol,
-            Math.round(r.age || 0) + ' days old',
-            'score ' + (r.customFormatScore || 0),
-            (r.languages || []).map(function (l) { return l.name; }).join(', ')
-          ].filter(Boolean).join(' · '),
-          r.rejections && r.rejections.length ? 'Radarr rejects this: ' + r.rejections.join('; ') : ''
-        ]);
-        button(r.rejected ? 'Download anyway' : 'Download', row, function (b) {
-          b.disabled = true;
-          api('Grab', { Guid: r.guid, IndexerId: r.indexerId }).then(function () {
-            b.firstChild.textContent = 'Sent';
-            status('Sent to download client: ' + r.title);
-          }).catch(function (e) {
-            b.disabled = false;
-            status(e.message);
-          });
-        }, r.rejected ? 'rp-grab' : 'button-submit rp-grab');
-      });
+      if (window.ReleasePickerOpen) window.ReleasePickerOpen(movie);
+      else status('Reload the browser page to use the picker.');
     }
   })();
   </script>

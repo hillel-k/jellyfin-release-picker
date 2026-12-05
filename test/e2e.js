@@ -76,9 +76,12 @@ async function preview(page, ui) {
     { tmdbId: 42, title: 'Example Movie', year: 2020, overview: 'A made-up film used only to preview this page.' },
     { tmdbId: 43, title: 'Example Movie Returns', year: 2023, overview: 'The made-up sequel.', hasFile: true }]));
   await page.route('**/ReleasePicker/Releases*', json([
-    release('Example.Movie.2020.2160p.WEB-DL.HEVC-GROUP', 'WEBDL-2160p', 18.4, 54, 120),
+    release('Example.Movie.2020.2160p.WEB-DL.DV.HDR.HEVC-GROUP', 'WEBDL-2160p', 18.4, 54, 120),
+    release('Example.Movie.2020.MULTi.TRUEFRENCH.1080p.BluRay.x265-GROUP', 'Bluray-1080p', 4.2, 31, 90),
+    release('Example.Movie.2020.FRENCH.1080p.WEB.H264-GROUP', 'WEBDL-1080p', 6.8, 80, 70),
+    release('Example.Movie.2020.VOSTFR.1080p.WEB.H264-GROUP', 'WEBDL-1080p', 2.5, 12, 10),
     release('Example.Movie.2020.1080p.BluRay.x264-GROUP', 'Bluray-1080p', 9.7, 132, 80),
-    release('Example.Movie.2020.720p.HDTV.x264-OTHER', 'HDTV-720p', 3.1, 4, 0, ['Quality not wanted in profile'])]));
+    release('Example.Movie.2020.FRENCH.HDTS.x264-OTHER', 'TELESYNC', 1.1, 4, 0, ['Quality not wanted in profile'])]));
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.evaluate(() => { location.hash = '#/configurationpage?name=Release%20Picker'; });
   await page.reload();
@@ -87,14 +90,31 @@ async function preview(page, ui) {
   await ui.getByText('Example Movie Returns').waitFor();
   await page.screenshot({ path: 'preview/1-search.png' });
   await ui.locator('.rp-choose').first().click();
-  await ui.getByText('3 releases.').waitFor();
+  const dialog = page.locator('.rp-dialog');
+  await dialog.locator('.rp-choose').click();
+  await dialog.getByText('6 releases.').waitFor();
+  const sizes = async () => (await dialog.locator('.rp-release strong').allInnerTexts()).map(t => parseFloat(t));
+  assert.deepStrictEqual(await sizes(), [4.2, 6.8, 2.5, 9.7, 18.4, 1.1], 'best match: French 1080p, compact first');
+  assert((await dialog.locator('.rp-release').first().innerText()).includes('Best match'));
+  assert((await dialog.locator('.rp-release').nth(2).innerText()).includes('VOSTFR'));
   await page.screenshot({ path: 'preview/2-releases.png' });
+  await dialog.locator('.rp-sort').selectOption('small');
+  assert.deepStrictEqual(await sizes(), [1.1, 2.5, 4.2, 6.8, 9.7, 18.4]);
+  await dialog.locator('.rp-sort').selectOption('large');
+  assert.deepStrictEqual(await sizes(), [18.4, 9.7, 6.8, 4.2, 2.5, 1.1]);
+  await dialog.locator('.rp-sort').selectOption('french');
+  assert.deepStrictEqual((await sizes()).slice(0, 3), [4.2, 6.8, 1.1], 'French audio before the rest');
+  await dialog.locator('.rp-sort').selectOption('best');
+  await page.setViewportSize({ width: 390, height: 800 });
+  await page.screenshot({ path: 'preview/7-releases-phone.png' });
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await dialog.locator('.rp-close').click();
   await page.evaluate(() => { location.hash = '#/search?query=Example%20Movie'; });
   await page.locator('.rp-card').first().waitFor();
   await page.screenshot({ path: 'preview/3-jellyfin-search.png' });
   await page.locator('.rp-card').first().click();
   await page.locator('.rp-dialog .rp-choose').click();
-  await page.locator('.rp-dialog').getByText('3 releases.').waitFor();
+  await page.locator('.rp-dialog').getByText('6 releases.').waitFor();
   await page.screenshot({ path: 'preview/4-picker.png' });
   const request = (title, state, progress, release, hasFile = false) =>
     ({ tmdbId: 42, title, year: 2020, state, progress, release, hasFile });
@@ -172,12 +192,15 @@ async function preview(page, ui) {
     await ui.locator('.rp-term').fill('Test Movie');
     await ui.locator('.rp-term').press('Enter');
     await ui.locator('.rp-choose').click();
-    await ui.getByText('2 releases.').waitFor();
-    assert.strictEqual(await ui.locator('.rp-results img[src="x"]').count(), 0, 'release titles must stay text');
-    await ui.locator('.rp-grab').first().click();
-    await ui.getByText('Sent to download client').waitFor();
-    await ui.locator('.rp-grab').nth(1).click();
-    await ui.getByText('Release not in cache').waitFor();
+    const dialog = page.locator('.rp-dialog');
+    await dialog.locator('.rp-choose').click();
+    await dialog.getByText('2 releases.').waitFor();
+    assert.strictEqual(await dialog.locator('img[src="x"]').count(), 0, 'release titles must stay text');
+    await dialog.locator('.rp-grab').first().click();
+    await dialog.getByText('Sent to download client').waitFor();
+    await dialog.locator('.rp-grab').nth(1).click();
+    await dialog.getByText('Release not in cache').waitFor();
+    await dialog.locator('.rp-close').click();
     await searchPage(page);
     await requestsPage(page);
     await preview(page, ui);

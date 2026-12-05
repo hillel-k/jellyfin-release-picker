@@ -61,7 +61,7 @@ jobs:
                overview: "Choose which release Radarr downloads",
                description: "Search a movie, add it to Radarr, choose the release and download it. Admins only.",
                owner: "hillel-k", category: "General",
-               versions: [{version: "1.3.0.0", changelog: "Requests button in the nav bar and a history section", targetAbi: "12.0.0.0",
+               versions: [{version: "1.3.0.0", changelog: "Requests button and history; release badges and sorting with French preferred", targetAbi: "12.0.0.0",
                            sourceUrl: $url, checksum: $sum, timestamp: $now}]}]' > manifest.json
           gh release create "$GITHUB_REF_NAME" ReleasePicker_1.3.0.0.zip manifest.json \
             --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --notes "For Jellyfin 12."

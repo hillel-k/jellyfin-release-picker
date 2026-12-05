@@ -67,7 +67,7 @@
     var list = el('div', undefined, box);
 
     // Adding to Radarr changes something, so it waits for an explicit press.
-    button('Choose release', list, function (b) {
+    button('Find releases', list, function (b) {
       b.disabled = true;
       status.textContent = 'Adding to Radarr and asking your indexers. This can take a minute…';
       api('Movies', { TmdbId: movie.tmdbId }).then(function (added) {
@@ -75,37 +75,97 @@
       }).then(function (releases) {
         list.textContent = '';
         status.textContent = releases.length ? releases.length + ' releases.' : 'No releases found.';
-        releases.forEach(function (r) { releaseRow(list, status, r); });
+        if (releases.length) releaseList(list, status, releases);
       }).catch(function (e) {
         b.disabled = false;
         status.textContent = e.message;
       });
     }, 'button-submit block rp-choose');
   }
-  function releaseRow(list, status, r) {
-    var row = el('div', undefined, list, 'listItem listItem-border');
-    el('span', undefined, row, 'listItemIcon material-icons ' + (r.rejected ? 'warning' : 'file_present'))
-      .setAttribute('aria-hidden', 'true');
-    var body = el('div', undefined, row, 'listItemBody three-line');
-    body.style.overflowWrap = 'anywhere';
-    [
-      r.title,
-      [
-        r.quality && r.quality.quality && r.quality.quality.name,
-        (r.size / 1073741824).toFixed(2) + ' GB',
-        r.indexer,
-        r.protocol === 'torrent' ? (r.seeders || 0) + ' seeders' : r.protocol,
-        Math.round(r.age || 0) + ' days old',
-        'score ' + (r.customFormatScore || 0),
-        (r.languages || []).map(function (l) { return l.name; }).join(', ')
-      ].filter(Boolean).join(' · '),
-      r.rejections && r.rejections.length ? 'Radarr rejects this: ' + r.rejections.join('; ') : ''
-    ].filter(Boolean).forEach(function (text, i) {
-      el('div', text, body, 'listItemBodyText' + (i ? ' secondary' : '')).style.whiteSpace = 'normal';
-    });
-    button(r.rejected ? 'Download anyway' : 'Download', row, function (b) {
+  // What a release is, read from Radarr's fields with the release name as backup.
+  function describe(r) {
+    var name = ' ' + String(r.title).replace(/[._\-\[\]()+]+/g, ' ').toUpperCase() + ' ';
+    var has = function (pattern) { return new RegExp(' (' + pattern + ') ').test(name); };
+    var quality = (r.quality && r.quality.quality) || {};
+    var resolution = quality.resolution || Number((/ (2160|1080|720|576|480)[PI] /.exec(name) || [])[1]) || 0;
+    var subtitled = has('VOSTFR|SUBFRENCH|VOST');
+    var dubbed = has('TRUEFRENCH|FRENCH|VFF|VFQ|VFI|VF2|VF');
+    var tagged = (r.languages || []).some(function (l) { return l.name === 'French'; });
+    var multi = has('MULTI');
+    var french = dubbed || (tagged && !subtitled) ? 2 : multi ? 1 : 0;
+    return {
+      resolution: resolution,
+      french: french,
+      subtitled: subtitled,
+      multi: multi,
+      source: has('REMUX') ? 'Remux' : has('BLURAY|BDRIP|BRRIP') ? 'BluRay' : has('WEB DL|WEBDL') ? 'WEB-DL'
+        : has('WEBRIP|WEB') ? 'WEB' : has('HDTV') ? 'HDTV' : has('DVDRIP|DVD') ? 'DVD' : '',
+      poor: has('CAM|CAMRIP|HDCAM|TS|HDTS|TELESYNC|TC|TELECINE|SCREENER|DVDSCR'),
+      codec: has('AV1') ? 'AV1' : has('X265|H265|H 265|HEVC') ? 'HEVC' : has('X264|H264|H 264|AVC') ? 'H.264' : '',
+      hdr: [has('DV|DOVI|DOLBY VISION') ? 'Dolby Vision' : '', has('HDR|HDR10') ? 'HDR' : ''].filter(Boolean),
+      audio: has('ATMOS') ? 'Atmos' : has('TRUEHD') ? 'TrueHD' : has('DTS HD|DTSHD') ? 'DTS-HD' : has('DTS') ? 'DTS' : ''
+    };
+  }
+  // Best match: usable first, then French, then 1080p, 720p, 4K, then the smallest file.
+  function bestKey(item) {
+    var r = item.release, d = item.info;
+    var rank = { 1080: 0, 720: 1, 2160: 2 }[d.resolution];
+    return [r.rejected ? 1 : 0, r.protocol === 'torrent' && !r.seeders ? 1 : 0, d.poor ? 1 : 0,
+      -d.french, rank === undefined ? 3 : rank, r.size];
+  }
+  function compare(a, b) {
+    for (var i = 0; i < a.length; i++) if (a[i] !== b[i]) return a[i] < b[i] ? -1 : 1;
+    return 0;
+  }
+  var sorts = {
+    best: ['Best match (French, HD, compact)', bestKey],
+    french: ['French first', function (i) { return [-i.info.french].concat(bestKey(i)); }],
+    small: ['Size: smallest first', function (i) { return [i.release.size]; }],
+    large: ['Size: largest first', function (i) { return [-i.release.size]; }],
+    seeders: ['Most seeders', function (i) { return [-(i.release.seeders || 0)]; }]
+  };
+
+  function badge(parent, text, color) {
+    var node = el('span', text, parent, 'rp-badge');
+    node.style.cssText = 'display:inline-block;padding:.1em .55em;border-radius:.3em;font-size:.85em;font-weight:600;background:'
+      + (color || 'rgba(128,128,128,.28)');
+  }
+  function releaseRow(list, status, item, best) {
+    var r = item.release, d = item.info;
+    var row = el('div', undefined, list, 'rp-release');
+    row.style.cssText = 'display:flex;flex-wrap:wrap;gap:.8em;align-items:center;padding:.9em 0;border-top:1px solid rgba(128,128,128,.3)';
+    var body = el('div', undefined, row);
+    body.style.cssText = 'flex:1 1 20em;min-width:0';
+    var badges = el('div', undefined, body);
+    badges.style.cssText = 'display:flex;flex-wrap:wrap;gap:.35em;margin-bottom:.4em';
+    if (best) badge(badges, '★ Best match', 'rgba(0,164,220,.55)');
+    if (d.french === 2) badge(badges, d.multi ? 'FR · MULTi' : 'FR', 'rgba(46,160,67,.55)');
+    else if (d.multi) badge(badges, 'MULTi', 'rgba(46,160,67,.3)');
+    if (d.subtitled) badge(badges, 'VOSTFR', 'rgba(210,153,34,.45)');
+    if (!d.french && !d.subtitled) {
+      (r.languages || []).slice(0, 2).forEach(function (l) { badge(badges, l.name); });
+    }
+    if (d.resolution) badge(badges, d.resolution === 2160 ? '4K' : d.resolution + 'p', 'rgba(130,90,220,.45)');
+    [d.source, d.codec].concat(d.hdr, d.audio).filter(Boolean).forEach(function (text) { badge(badges, text); });
+    if (d.poor) badge(badges, 'CAM / TS', 'rgba(220,60,60,.6)');
+
+    var facts = el('div', undefined, body);
+    el('strong', (r.size / 1073741824).toFixed(2) + ' GB', facts);
+    el('span', ' · ' + [
+      r.protocol === 'torrent' ? (r.seeders || 0) + ' seeders' : r.protocol,
+      r.indexer,
+      Math.round(r.age || 0) + ' days old',
+      'score ' + (r.customFormatScore || 0)
+    ].filter(Boolean).join(' · '), facts);
+    var name = el('div', r.title, body, 'fieldDescription rp-name');
+    name.style.cssText = 'margin:.3em 0 0;overflow-wrap:anywhere';
+    if (r.rejections && r.rejections.length) {
+      el('div', '⚠ Radarr rejects this: ' + r.rejections.join('; '), body, 'fieldDescription').style.margin = '.3em 0 0';
+    }
+    var grab = button(item.sent ? 'Sent' : r.rejected ? 'Download anyway' : 'Download', row, function (b) {
       b.disabled = true;
       api('Grab', { Guid: r.guid, IndexerId: r.indexerId }).then(function () {
+        item.sent = true;
         b.firstChild.textContent = 'Sent';
         status.textContent = 'Sent to download client: ' + r.title;
       }).catch(function (e) {
@@ -113,6 +173,31 @@
         status.textContent = e.message;
       });
     }, r.rejected ? 'rp-grab' : 'button-submit rp-grab');
+    grab.disabled = Boolean(item.sent);
+  }
+  function releaseList(list, status, releases) {
+    var items = releases.map(function (r) { return { release: r, info: describe(r) }; });
+    var label = el('label', 'Sort by ', list);
+    var select = el('select', undefined, label, 'emby-select-withcolor rp-sort');
+    select.style.cssText = 'font:inherit;color:inherit;padding:.3em;border-radius:.3em';
+    Object.keys(sorts).forEach(function (key) { el('option', sorts[key][0], select).value = key; });
+    var saved = localStorage.getItem('releasePickerSort');
+    select.value = sorts[saved] ? saved : 'best';
+    var rows = el('div', undefined, list);
+    rows.style.marginTop = '.8em';
+    var top = items.slice().sort(function (a, b) { return compare(bestKey(a), bestKey(b)); })[0];
+    function draw() {
+      var key = sorts[select.value][1];
+      rows.textContent = '';
+      items.slice().sort(function (a, b) { return compare(key(a), key(b)); }).forEach(function (item) {
+        releaseRow(rows, status, item, item === top && !item.release.rejected);
+      });
+    }
+    select.addEventListener('change', function () {
+      localStorage.setItem('releasePickerSort', select.value);
+      draw();
+    });
+    draw();
   }
 
   function card(row, movie) {
