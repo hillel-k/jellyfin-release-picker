@@ -1,0 +1,29 @@
+// Stand-in for Radarr's v3 API, used only to test the plugin.
+const http = require('http');
+const movies = [];
+const log = [];
+const found = { tmdbId: 42, title: 'Test Movie', year: 2020, titleSlug: 'test-movie-42', images: [] };
+http.createServer((req, res) => {
+  let body = '';
+  req.on('data', c => (body += c));
+  req.on('end', () => {
+    const url = new URL(req.url, 'http://x');
+    const send = (code, data) => { res.writeHead(code, { 'content-type': 'application/json' }); res.end(JSON.stringify(data)); };
+    if (url.pathname === '/_log') return send(200, log);
+    if (req.headers['x-api-key'] !== 'testkey') return send(401, { message: 'Unauthorized' });
+    const route = req.method + ' ' + url.pathname.replace('/api/v3/', '');
+    log.push({ route, query: url.search, body: body && JSON.parse(body) });
+    if (route === 'GET qualityprofile') return send(200, [{ id: 4, name: 'HD-1080p' }]);
+    if (route === 'GET rootfolder') return send(200, [{ path: '/movies' }]);
+    if (route === 'GET movie/lookup') return send(200, [found]);
+    if (route === 'GET movie/lookup/tmdb') return send(200, found);
+    if (route === 'GET movie') return send(200, movies);
+    if (route === 'POST movie') { const m = { ...JSON.parse(body), id: 1 }; movies.push(m); return send(201, m); }
+    if (route === 'GET release') return send(200, [
+      { guid: 'good', indexerId: 1, title: 'Test.Movie.2020.1080p', size: 8e9, indexer: 'Fake', protocol: 'torrent', seeders: 12, quality: { quality: { name: 'Bluray-1080p' } } },
+      { guid: 'bad', indexerId: 1, title: '<img src=x onerror=alert(1)>', size: 1e9, indexer: 'Fake', protocol: 'usenet', rejected: true, rejections: ['Not wanted'] }]);
+    if (route === 'POST release') return JSON.parse(body).guid === 'good' ? send(200, {}) : send(404, { message: 'Release not in cache' });
+    if (route === 'GET queue/details') return send(200, []);
+    send(404, { message: 'Unknown route' });
+  });
+}).listen(7878);

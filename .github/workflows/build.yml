@@ -1,0 +1,31 @@
+name: build
+on: [push, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - run: dotnet publish src/ReleasePicker.csproj -c Release -o out -warnaserror
+      - run: mkdir -p dist && cp out/Jellyfin.Plugin.ReleasePicker.dll dist/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ReleasePicker_1.0.0.0
+          path: dist/
+      - name: Start fake Radarr and Jellyfin 12
+        run: |
+          nohup node test/fake-radarr.js > radarr.log 2>&1 &
+          mkdir -p config/plugins/ReleasePicker_1.0.0.0
+          cp dist/*.dll config/plugins/ReleasePicker_1.0.0.0/
+          docker run -d --name jellyfin --network host -v "$PWD/config:/config" jellyfin/jellyfin:12.4
+      - name: End-to-end test
+        run: |
+          npm install --no-save playwright@1
+          npx playwright install --with-deps chromium
+          node test/e2e.js
+      - if: failure()
+        run: docker logs jellyfin 2>&1 | tail -100

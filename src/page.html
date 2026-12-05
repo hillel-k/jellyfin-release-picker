@@ -1,0 +1,198 @@
+<div id="releasePickerPage" data-role="page" class="page type-interior pluginConfigurationPage" data-require="emby-input,emby-button,emby-select">
+  <div data-role="content"><div class="content-primary">
+    <div class="verticalSection">
+      <div class="sectionTitleContainer flex align-items-center">
+        <h2 class="sectionTitle">Release Picker</h2>
+        <button is="emby-button" type="button" class="raised rp-toggle" style="margin-left:1.5em"><span class="material-icons settings" aria-hidden="true" style="margin-right:.4em"></span><span>Radarr settings</span></button>
+      </div>
+    </div>
+    <div class="verticalSection rp-settings hide">
+      <div class="inputContainer"><input is="emby-input" class="rp-url" type="url" label="Radarr address (as Jellyfin reaches it)" placeholder="http://192.168.1.10:7878"></div>
+      <div class="inputContainer"><input is="emby-input" class="rp-key" type="password" autocomplete="off" label="Radarr API key"><div class="fieldDescription">In Radarr: Settings, General, API Key.</div></div>
+      <button is="emby-button" type="button" class="raised block rp-connect"><span>Connect</span></button>
+      <div class="selectContainer"><select is="emby-select" class="rp-profile" label="Quality profile"></select></div>
+      <div class="selectContainer"><select is="emby-select" class="rp-root" label="Root folder"></select></div>
+      <button is="emby-button" type="button" class="raised button-submit block rp-save"><span>Save</span></button>
+    </div>
+    <form class="rp-search verticalSection">
+      <div class="inputContainer"><input is="emby-input" class="rp-term" type="search" label="Movie title" required></div>
+      <button is="emby-button" type="submit" class="raised button-submit block"><span>Search</span></button>
+    </form>
+    <div class="fieldDescription rp-status" role="status"></div>
+    <div class="rp-results verticalSection"></div>
+  </div></div>
+  <script type="text/javascript">
+  (function () {
+    var page = document.querySelector('#releasePickerPage:not([data-rp])') || document.querySelector('#releasePickerPage');
+    page.setAttribute('data-rp', '1');
+    var id = '7b0f5c1e-3a52-4d8e-9c6a-2f4b8e1d9a37';
+    var $ = function (s) { return page.querySelector(s); };
+    var generation = 0;
+
+    function el(tag, text, parent, className) {
+      var node = document.createElement(tag);
+      if (text !== undefined) node.textContent = text;
+      if (className) node.className = className;
+      if (parent) parent.appendChild(node);
+      return node;
+    }
+    function button(label, parent, click, extra) {
+      var b = document.createElement('button', { is: 'emby-button' });
+      b.setAttribute('is', 'emby-button');
+      b.type = 'button';
+      b.className = 'raised emby-button ' + (extra || '');
+      el('span', label, b);
+      b.addEventListener('click', function () { click(b); });
+      parent.appendChild(b);
+      return b;
+    }
+    // Jellyfin's standard list row: leading image or icon, text lines, then the action.
+    function item(list, icon, image, lines) {
+      var row = el('div', undefined, list, 'listItem listItem-border');
+      var lead = el('span', undefined, row, 'listItemIcon material-icons ' + icon);
+      lead.setAttribute('aria-hidden', 'true');
+      if (image) {
+        var img = el('img', undefined, row);
+        img.alt = '';
+        img.style.cssText = 'width:4em;margin-right:1em;border-radius:.2em';
+        img.onload = function () { lead.remove(); };
+        img.onerror = function () { img.remove(); };
+        img.src = image;
+      }
+      var body = el('div', undefined, row, 'listItemBody three-line');
+      body.style.overflowWrap = 'anywhere';
+      lines.filter(Boolean).forEach(function (text, i) {
+        el('div', text, body, 'listItemBodyText' + (i ? ' secondary' : '')).style.whiteSpace = 'normal';
+      });
+      return row;
+    }
+    function status(text) { $('.rp-status').textContent = text || ''; }
+    function api(path, body) {
+      var options = { url: ApiClient.getUrl('ReleasePicker/' + path), type: body ? 'POST' : 'GET', dataType: 'json' };
+      if (body) { options.data = JSON.stringify(body); options.contentType = 'application/json'; }
+      return ApiClient.ajax(options).catch(function (response) {
+        var fallback = 'Request failed. Check Radarr before retrying.';
+        if (!response || !response.json) throw new Error(fallback);
+        return response.json().then(
+          function (data) { throw new Error(data.error || fallback); },
+          function () { throw new Error(fallback); });
+      });
+    }
+    function fill(select, items, value, label, current) {
+      select.textContent = '';
+      items.forEach(function (item) { el('option', item[label], select).value = item[value]; });
+      if (items.some(function (item) { return String(item[value]) === String(current); })) select.value = current;
+    }
+    function save() {
+      return ApiClient.getPluginConfiguration(id).then(function (config) {
+        config.RadarrUrl = $('.rp-url').value.trim();
+        config.ApiKey = $('.rp-key').value.trim();
+        config.QualityProfileId = Number($('.rp-profile').value || config.QualityProfileId || 0);
+        config.RootFolderPath = $('.rp-root').value || config.RootFolderPath || '';
+        return ApiClient.updatePluginConfiguration(id, config);
+      });
+    }
+    function loadOptions() {
+      return ApiClient.getPluginConfiguration(id).then(function (config) {
+        return api('Options').then(function (options) {
+          fill($('.rp-profile'), options.profiles, 'id', 'name', config.QualityProfileId);
+          fill($('.rp-root'), options.rootFolders, 'path', 'path', config.RootFolderPath);
+        });
+      });
+    }
+    page.addEventListener('pageshow', function () {
+      ApiClient.getPluginConfiguration(id).then(function (config) {
+        $('.rp-url').value = config.RadarrUrl || '';
+        $('.rp-key').value = config.ApiKey || '';
+        var ready = config.RadarrUrl && config.ApiKey && config.QualityProfileId && config.RootFolderPath;
+        $('.rp-settings').classList.toggle('hide', Boolean(ready));
+        if (config.RadarrUrl && config.ApiKey) loadOptions().catch(function (e) { status(e.message); });
+      });
+    });
+    $('.rp-toggle').addEventListener('click', function () { $('.rp-settings').classList.toggle('hide'); });
+    $('.rp-connect').addEventListener('click', function () {
+      status('Connecting to Radarr…');
+      save().then(loadOptions)
+        .then(function () { status('Connected. Pick a profile and folder, then Save.'); })
+        .catch(function (e) { status(e.message); });
+    });
+    $('.rp-save').addEventListener('click', function () {
+      save().then(function () { status('Saved.'); }).catch(function () { status('Could not save.'); });
+    });
+
+    $('.rp-search').addEventListener('submit', function (event) {
+      event.preventDefault();
+      var mine = ++generation;
+      $('.rp-results').textContent = '';
+      status('Searching…');
+      api('Search?term=' + encodeURIComponent($('.rp-term').value)).then(function (movies) {
+        if (mine !== generation) return;
+        status(movies.length ? '' : 'No movies found.');
+        var list = el('div', undefined, $('.rp-results'), 'paperList');
+        movies.slice(0, 20).forEach(function (movie) {
+          var row = item(list, 'movie', movie.remotePoster, [
+            movie.title + ' (' + movie.year + ')',
+            movie.hasFile ? 'Already downloaded' : '',
+            (movie.overview || '').slice(0, 160)
+          ]);
+          button('Choose release', row, function () { choose(movie); }, 'rp-choose');
+        });
+      }).catch(function (e) { if (mine === generation) status(e.message); });
+    });
+
+    function choose(movie) {
+      var mine = ++generation;
+      var results = $('.rp-results');
+      results.textContent = '';
+      status('Adding to Radarr and asking your indexers. This can take a minute…');
+      api('Movies', { TmdbId: movie.tmdbId }).then(function (added) {
+        return api('Releases?movieId=' + added.id).then(function (releases) {
+          if (mine === generation) show(movie, added.id, releases);
+        });
+      }).catch(function (e) { if (mine === generation) status(e.message); });
+    }
+
+    function show(movie, movieId, releases) {
+      var results = $('.rp-results');
+      results.textContent = '';
+      var head = el('div', undefined, results, 'sectionTitleContainer flex align-items-center');
+      el('h2', movie.title + ' (' + movie.year + ')', head, 'sectionTitle');
+      button('Download progress', head, function () {
+        api('Queue?movieId=' + movieId).then(function (queue) {
+          status(queue.length ? queue.map(function (q) {
+            var done = q.size ? Math.round(100 * (1 - q.sizeleft / q.size)) : 0;
+            return q.title + ': ' + q.status + ', ' + done + '%';
+          }).join(' | ') : 'Nothing in the Radarr queue for this movie.');
+        }).catch(function (e) { status(e.message); });
+      }).style.marginLeft = '1.5em';
+      status(releases.length ? releases.length + ' releases.' : 'No releases found.');
+      var list = el('div', undefined, results, 'paperList');
+      releases.forEach(function (r) {
+        var row = item(list, r.rejected ? 'warning' : 'file_present', null, [
+          r.title,
+          [
+            r.quality && r.quality.quality && r.quality.quality.name,
+            (r.size / 1073741824).toFixed(2) + ' GB',
+            r.indexer,
+            r.protocol === 'torrent' ? (r.seeders || 0) + ' seeders' : r.protocol,
+            Math.round(r.age || 0) + ' days old',
+            'score ' + (r.customFormatScore || 0),
+            (r.languages || []).map(function (l) { return l.name; }).join(', ')
+          ].filter(Boolean).join(' · '),
+          r.rejections && r.rejections.length ? 'Radarr rejects this: ' + r.rejections.join('; ') : ''
+        ]);
+        button(r.rejected ? 'Download anyway' : 'Download', row, function (b) {
+          b.disabled = true;
+          api('Grab', { Guid: r.guid, IndexerId: r.indexerId }).then(function () {
+            b.firstChild.textContent = 'Sent';
+            status('Sent to download client: ' + r.title);
+          }).catch(function (e) {
+            b.disabled = false;
+            status(e.message);
+          });
+        }, r.rejected ? 'rp-grab' : 'button-submit rp-grab');
+      });
+    }
+  })();
+  </script>
+</div>
