@@ -70,6 +70,13 @@ async function ok(method, path, body) {
     await ui.getByText('Sent to download client').waitFor();
     await ui.locator('.rp-grab').nth(1).click();
     await ui.getByText('Release not in cache').waitFor();
+  } catch (e) {
+    console.log('URL', page.url(), 'ERRORS', errors);
+    console.log(await page.evaluate(() => ({
+      count: document.querySelectorAll('#releasePickerPage').length,
+      html: (document.querySelector('#releasePickerPage')?.outerHTML || document.body.innerText).slice(0, 6000)
+    })));
+    throw e;
   } finally {
     await page.screenshot({ path: 'page.png', fullPage: true });
     await browser.close();
