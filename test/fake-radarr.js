@@ -4,6 +4,7 @@ const movies = [];
 const log = [];
 const tags = [];
 const queue = [];
+let failed = false;
 const found = { tmdbId: 42, title: 'Test Movie', year: 2020, titleSlug: 'test-movie-42',
   images: [{ coverType: 'poster', remoteUrl: 'http://127.0.0.1:7878/poster.png' }], remotePoster: 'http://127.0.0.1:7878/poster.png' };
 http.createServer((req, res) => {
@@ -16,6 +17,8 @@ http.createServer((req, res) => {
       res.writeHead(200, { 'content-type': 'image/png' });
       return res.end(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64'));
     }
+    // Makes the current download abort, as a Usenet client does when articles are missing.
+    if (url.pathname === '/_fail') { queue.length = 0; failed = true; return send(200, {}); }
     if (url.pathname === '/_log') return send(200, log);
     if (req.headers['x-api-key'] !== 'testkey') return send(401, { message: 'Unauthorized' });
     const route = req.method + ' ' + url.pathname.replace('/api/v3/', '');
@@ -24,7 +27,9 @@ http.createServer((req, res) => {
     if (route === 'GET rootfolder') return send(200, [{ path: '/movies' }]);
     if (route === 'GET movie/lookup') return send(200, [found]);
     if (route === 'GET movie/lookup/tmdb') return send(200, found);
-    if (route === 'GET movie') return send(200, movies);
+    if (route === 'GET movie') {
+      return send(200, movies.map(m => ({ ...m, remotePoster: undefined, images: [{ coverType: 'poster', url: '/MediaCover/1/poster.jpg' }] })));
+    }
     if (route === 'POST movie') { const m = { ...JSON.parse(body), id: 1 }; movies.push(m); return send(201, m); }
     if (route === 'GET release') return send(200, [
       { guid: 'good', downloadUrl: 'http://secret', indexerId: 1, title: 'Test.Movie.2020.1080p', size: 8e9, indexer: 'Fake', protocol: 'torrent', seeders: 12, quality: { quality: { name: 'Bluray-1080p' } } },
@@ -34,7 +39,12 @@ http.createServer((req, res) => {
       queue[0] = { movieId: 1, title: 'Test.Movie.2020.1080p', status: 'downloading', size: 8e9, sizeleft: 4e9 };
       return send(200, {});
     }
-    if (route === 'GET history/movie') return send(200, queue.length ? [{ movieId: 1, eventType: 'grabbed', date: '2026-01-01T10:00:00Z', sourceTitle: 'Test.Movie.2020.1080p', data: { downloadUrl: 'http://secret' } }] : []);
+    if (route === 'GET history/movie') {
+      const grabbed = { movieId: 1, eventType: 'grabbed', date: '2026-01-01T10:00:00Z', sourceTitle: 'Test.Movie.2020.1080p', data: { downloadUrl: 'http://secret' } };
+      const failure = { movieId: 1, eventType: 'downloadFailed', date: '2026-01-01T10:00:42Z', sourceTitle: 'Test.Movie.2020.1080p',
+        data: { downloadClientName: 'SABnzbd', message: 'Aborted, cannot be completed - https://sabnzbd.org/not-complete' } };
+      return send(200, failed ? [failure, grabbed] : queue.length ? [grabbed] : []);
+    }
     if (route === 'GET tag') return send(200, tags);
     if (route === 'POST tag') { tags.push({ id: 7, label: JSON.parse(body).label }); return send(201, tags[0]); }
     if (route === 'PUT movie/editor') return send(202, []);

@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -155,12 +156,15 @@ public class ReleasePickerController : ControllerBase
             .Where(m => m!["tags"]?.AsArray().Any(t => t!.GetValue<int>() == tag) == true)
             .OrderByDescending(m => m!["added"]?.ToString(), StringComparer.Ordinal);
         var queue = (await Radarr(HttpMethod.Get, "queue/details"))!.AsArray();
+        var checks = 0;
         foreach (var movie in movies)
         {
             var id = movie!["id"]!.GetValue<int>();
             var item = queue.FirstOrDefault(q => q!["movieId"]?.GetValue<int>() == id);
             var hasFile = movie["hasFile"]?.GetValue<bool>() == true;
             var size = item?["size"]?.GetValue<double>() ?? 0;
+            // A failed download leaves the queue, so only history says that it failed.
+            var failure = item is null && !hasFile && ++checks <= 30 ? await LastFailure(id) : null;
             result.Add(new JsonObject
             {
                 ["movieId"] = id,
@@ -168,14 +172,15 @@ public class ReleasePickerController : ControllerBase
                 ["title"] = movie["title"]?.DeepClone(),
                 ["year"] = movie["year"]?.DeepClone(),
                 ["overview"] = movie["overview"]?.DeepClone(),
-                ["poster"] = Poster(movie),
+                ["poster"] = await Poster(movie),
                 ["hasFile"] = hasFile,
-                ["state"] = State(item, hasFile),
+                ["state"] = failure is null ? State(item, hasFile) : "downloadFailed",
                 ["progress"] = size > 0 ? (int)Math.Round(100 * (1 - ((item!["sizeleft"]?.GetValue<double>() ?? 0) / size))) : null,
-                ["release"] = item?["title"]?.DeepClone(),
+                ["release"] = (item?["title"] ?? failure?["sourceTitle"])?.DeepClone(),
+                ["client"] = (item?["downloadClient"] ?? Client(failure))?.DeepClone(),
                 ["size"] = item?["size"]?.DeepClone(),
                 ["timeLeft"] = item?["timeleft"]?.DeepClone(),
-                ["detail"] = item?["errorMessage"]?.DeepClone() ?? (item?["statusMessages"] is JsonArray messages
+                ["detail"] = failure?["data"]?["message"]?.DeepClone() ?? item?["errorMessage"]?.DeepClone() ?? (item?["statusMessages"] is JsonArray messages
                     ? string.Join("; ", messages.SelectMany(m => m!["messages"]?.AsArray() ?? new JsonArray()).Select(m => m!.ToString()))
                     : null)
             });
@@ -196,7 +201,7 @@ public class ReleasePickerController : ControllerBase
 
         var titles = (await Radarr(HttpMethod.Get, "movie"))!.AsArray()
             .Where(m => m!["tags"]?.AsArray().Any(t => t!.GetValue<int>() == tag) == true)
-            .ToDictionary(m => m!["id"]!.GetValue<int>(), m => (Title: $"{m!["title"]} ({m["year"]})", Poster: Poster(m)));
+            .ToDictionary(m => m!["id"]!.GetValue<int>(), m => m!);
         var pages = await Task.WhenAll(titles.Keys.OrderByDescending(k => k).Take(30)
             .Select(k => Radarr(HttpMethod.Get, $"history/movie?movieId={k}")));
         var records = pages.SelectMany(p => p!.AsArray())
@@ -211,8 +216,11 @@ public class ReleasePickerController : ControllerBase
             var type = record["eventType"]?.ToString();
             result.Add(new JsonObject
             {
-                ["title"] = movie.Title,
-                ["poster"] = movie.Poster?.DeepClone(),
+                ["title"] = movie["title"]?.DeepClone(),
+                ["year"] = movie["year"]?.DeepClone(),
+                ["tmdbId"] = movie["tmdbId"]?.DeepClone(),
+                ["poster"] = await Poster(movie),
+                ["client"] = Client(record)?.DeepClone(),
                 ["event"] = type switch
                 {
                     "grabbed" => "grabbed",
@@ -238,8 +246,62 @@ public class ReleasePickerController : ControllerBase
         return result;
     });
 
-    private static JsonNode? Poster(JsonNode movie) => movie["images"]?.AsArray()
-        .FirstOrDefault(i => i!["coverType"]?.ToString() == "poster")?["remoteUrl"]?.DeepClone();
+    private static readonly ConcurrentDictionary<int, string> Posters = new();
+
+    // Only a full web address works in the browser: Radarr's own cover paths need its API key.
+    private static string? WebPoster(JsonNode? movie)
+    {
+        var poster = movie?["images"]?.AsArray().FirstOrDefault(i => i!["coverType"]?.ToString() == "poster");
+        return new[] { movie?["remotePoster"], poster?["remoteUrl"], poster?["url"] }
+            .Select(n => n?.ToString())
+            .FirstOrDefault(u => u?.StartsWith("http", StringComparison.OrdinalIgnoreCase) == true);
+    }
+
+    private static async Task<string?> Poster(JsonNode movie)
+    {
+        if (WebPoster(movie) is string direct)
+        {
+            return direct;
+        }
+
+        if (movie["tmdbId"]?.GetValue<int>() is not int tmdbId)
+        {
+            return null;
+        }
+
+        if (!Posters.TryGetValue(tmdbId, out var found))
+        {
+            // The same source the search results use.
+            try
+            {
+                found = WebPoster(await Radarr(HttpMethod.Get, $"movie/lookup/tmdb?tmdbId={tmdbId}"));
+            }
+            catch (Exception e) when (e is RadarrException or HttpRequestException or TaskCanceledException or JsonException)
+            {
+                return null;
+            }
+
+            if (found is not null)
+            {
+                Posters[tmdbId] = found;
+            }
+        }
+
+        return found;
+    }
+
+    private static JsonNode? Client(JsonNode? record) =>
+        record?["data"]?["downloadClientName"] ?? record?["data"]?["downloadClient"];
+
+    /// <summary>The failure record, when the latest download attempt for the movie failed.</summary>
+    private static async Task<JsonNode?> LastFailure(int movieId)
+    {
+        var latest = (await Radarr(HttpMethod.Get, $"history/movie?movieId={movieId}"))!.AsArray()
+            .Where(r => r!["eventType"]?.ToString() is "grabbed" or "downloadFailed" or "downloadFolderImported")
+            .OrderByDescending(r => r!["date"]?.ToString(), StringComparer.Ordinal)
+            .FirstOrDefault();
+        return latest?["eventType"]?.ToString() == "downloadFailed" ? latest : null;
+    }
 
     private static string State(JsonNode? item, bool hasFile)
     {

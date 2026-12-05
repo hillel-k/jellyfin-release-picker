@@ -29,6 +29,7 @@
     loadError: ['Could not load. Check the Release Picker settings.', 'Chargement impossible. Vérifiez les réglages de Release Picker.'],
     failed: ['Request failed. Check Radarr before retrying.', 'La requête a échoué. Vérifiez Radarr avant de réessayer.'],
     grabbed: ['Sent to download client', 'Envoyé au client'], imported: ['Imported', 'Importé'], downloadFailed: ['Download failed', 'Échec du téléchargement'],
+    stillOpen: ['This request is still open.', 'Cette demande est toujours ouverte.'],
     ignored: ['Download ignored', 'Téléchargement ignoré'], deleted: ['File deleted', 'Fichier supprimé'], renamed: ['File renamed', 'Fichier renommé']
   };
   function t(key) { return WORDS[key] ? WORDS[key][FR ? 1 : 0] : key; }
@@ -428,7 +429,7 @@
   /* ---------- Requests view, inside the normal Jellyfin layout ---------- */
 
   var view = null;
-  var GROUPS = [['attention', ['attention']], ['progress', ['downloading', 'queued', 'paused', 'importing']], ['waiting', ['waiting']], ['done', ['downloaded']]];
+  var GROUPS = [['attention', ['attention', 'downloadFailed']], ['progress', ['downloading', 'queued', 'paused', 'importing']], ['waiting', ['waiting']], ['done', ['downloaded']]];
 
   function closeView() {
     if (!view) return;
@@ -477,9 +478,17 @@
           var body = el('div', null, row, 'rp-main');
           el('div', event.title + ' · ' + t(event.event), body);
           el('div', [new Date(event.date).toLocaleString(FR ? 'fr-FR' : undefined), event.quality, event.release].filter(Boolean).join(' · '), body, 'fieldDescription').style.overflowWrap = 'anywhere';
-          if (event.detail) el('div', event.detail, body, 'fieldDescription');
+          if (event.detail) el('div', (event.client ? event.client + ': ' : '') + event.detail, body, 'fieldDescription');
+          if (event.event === 'downloadFailed') {
+            button(t('other'), el('div', null, body, 'rp-bar'), function () { retry(event); }, 'button-submit rr-retry');
+          }
         });
       }).catch(function () { history.textContent = t('loadError'); });
+    }
+    // Search afresh: the cached list still shows the failed release as sent.
+    function retry(movie) {
+      delete cache[movie.tmdbId];
+      open(movie);
     }
     function drawGroups(movies) {
       groups.textContent = '';
@@ -503,16 +512,18 @@
         bar.value = movie.progress;
         bar.setAttribute('aria-label', movie.title);
       }
-      [movie.release, movie.detail].filter(Boolean).forEach(function (text) { el('div', text, body, 'fieldDescription').style.overflowWrap = 'anywhere'; });
+      var detail = movie.detail && movie.client ? movie.client + ': ' + movie.detail : movie.detail;
+      if (movie.state === 'downloadFailed') el('div', t('stillOpen'), body);
+      [movie.release, detail].filter(Boolean).forEach(function (text) { el('div', text, body, 'fieldDescription').style.overflowWrap = 'anywhere'; });
       var actions = el('div', null, body, 'rp-bar');
-      if (movie.state === 'waiting' || movie.state === 'attention' || movie.state === 'downloaded') {
-        button(t(movie.state === 'waiting' ? 'choose' : 'other'), actions, function () { open(movie); },
-          (movie.state === 'waiting' ? 'button-submit ' : '') + 'rr-choose');
+      if (['waiting', 'attention', 'downloadFailed', 'downloaded'].indexOf(movie.state) >= 0) {
+        button(t(movie.state === 'waiting' ? 'choose' : 'other'), actions, function () { retry(movie); },
+          (movie.state === 'waiting' || movie.state === 'downloadFailed' ? 'button-submit ' : '') + 'rr-choose');
       }
       if (movie.state === 'downloaded') {
         button(t('open'), actions, function () { location.hash = '#/search?query=' + encodeURIComponent(movie.title); });
       }
-      if (movie.state === 'waiting' || movie.state === 'downloaded') {
+      if (['waiting', 'downloadFailed', 'downloaded'].indexOf(movie.state) >= 0) {
         button(t('remove'), actions, function (b) {
           b.disabled = true;
           api('Dismiss', { MovieId: movie.movieId }).then(function () { load(true); }).catch(function (e) {
