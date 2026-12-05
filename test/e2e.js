@@ -49,7 +49,7 @@ async function ok(method, path, body) {
     await page.locator('#txtManualPassword').press('Enter');
     await page.waitForURL(/home/);
     // Let the home screen finish loading, or its own navigation overrides ours.
-    await page.getByText('Favorites').first().waitFor();
+    await page.getByText('created any libraries').waitFor();
     await page.waitForLoadState('networkidle');
     await page.evaluate(() => { location.hash = '#/configurationpage?name=ReleasePicker'; });
     const ui = page.locator('#releasePickerPage');
