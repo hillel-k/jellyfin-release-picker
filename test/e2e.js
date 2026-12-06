@@ -80,6 +80,7 @@ async function requestsPage(page) {
   await requests.locator('.rr-state').waitFor();
   assert((await requests.locator('.rr-state').innerText()).startsWith('Downloading · 50%'));
   assert.strictEqual(await requests.locator('.rr-choose').count(), 0);
+  await requests.locator('.rr-evbox > summary').click();
   await requests.getByText('Sent to download client').waitFor();
   await requests.locator('.rr-item img.rp-poster').waitFor();
   await requests.locator('.rr-evbox').waitFor();
