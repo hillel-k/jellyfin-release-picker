@@ -221,7 +221,10 @@
     var multi = has('MULTI');
     var disc = quality.name === 'BR-DISK' || has('BR DISK|BRDISK|COMPLETE BLURAY|3D|MVC');
     var cam = has('CAM|CAMRIP|HDCAM|TS|HDTS|TELESYNC|TC|TELECINE|SCREENER|DVDSCR') || /^(CAM|TELESYNC|TELECINE|DVDSCR)$/.test(quality.name || '');
+    var source = has('REMUX|BLURAY|BDRIP|BRRIP') ? 0 : has('WEB DL|WEBDL') ? 1 : has('WEBRIP|WEB') ? 2 : has('HDTV') ? 3 : 4;
     return {
+      sourceRank: source,
+      efficient: has('AV1|X265|H265|H 265|HEVC'),
       resolution: resolution,
       french: dubbed || (tagged && !subtitled) ? 2 : multi ? 1 : 0,
       subtitled: subtitled,
@@ -232,6 +235,20 @@
       codec: has('AV1') ? 'AV1' : has('X265|H265|H 265|HEVC') ? 'HEVC' : has('X264|H264|H 264|AVC') ? 'H.264' : '',
       hdr: [has('DV|DOVI|DOLBY VISION') ? 'Dolby Vision' : '', has('HDR|HDR10') ? 'HDR' : ''].filter(Boolean),
       audio: has('ATMOS') ? 'Atmos' : has('TRUEHD') ? 'TrueHD' : has('DTS HD|DTSHD') ? 'DTS-HD' : has('DTS') ? 'DTS' : ''
+    };
+  }
+  // How well the file size fits what looks good for its resolution, in MB per minute so long and short films score alike.
+  // Band 0 is inside the ideal range (about 2 GB for a 2 hour 1080p film), 3 is far outside it.
+  function sizeFit(r, d) {
+    var perMinute = r.size / 1048576 / (r.runtime > 0 ? r.runtime : 115);
+    var eff = d.efficient;
+    var range = { 1080: eff ? [12.5, 24, 8] : [14, 28, 11], 720: eff ? [8, 14, 5] : [10, 18, 7], 2160: [35, 70, 25] }[d.resolution];
+    if (!range || !(perMinute > 0)) return { band: 0, distance: 0, ratio: 1, perMinute: perMinute, floor: range ? range[2] : 0 };
+    var ratio = perMinute < range[0] ? range[0] / perMinute : perMinute > range[1] ? perMinute / range[1] : 1;
+    return {
+      band: ratio <= 1 ? 0 : ratio <= 1.4 ? 1 : ratio <= 2 ? 2 : 3,
+      distance: Math.abs(Math.log(perMinute / Math.sqrt(range[0] * range[1]))),
+      ratio: ratio, perMinute: perMinute, floor: range[2]
     };
   }
   // Set from the plugin settings before the first ranking; these are the defaults.
@@ -253,8 +270,8 @@
     } else if (usenet && r.age > 2500) flag(1, t('old'));
     if (torrent && !r.seeders) flag(2, t('noSeeders'));
     else if (torrent && r.seeders < prefs.minSeeders) flag(1, t('fewSeeders') + ' (' + r.seeders + ')');
-    var minimum = { 720: 1.2, 1080: 2, 2160: 6 }[d.resolution];
-    if (minimum && r.runtime > 0 && r.size * 8 / (r.runtime * 60) / 1e6 < minimum) flag(1, t('thin'));
+    var fit = sizeFit(r, d);
+    if (r.runtime > 0 && fit.floor && fit.perMinute < fit.floor) flag(1, t('thin'));
     if (r.indexerTotal >= 5 && r.indexerFailed / r.indexerTotal >= 0.4) flag(1, r.indexerFailed + ' / ' + r.indexerTotal + ' ' + t('unreliable'));
     return { level: level, label: level ? t('caution') : t('noIssue'), reasons: reasons };
   }
@@ -263,7 +280,7 @@
   function bestKey(item) {
     var r = item.release, d = item.info, h = health(r, d);
     var rank = { 1080: 0, 720: 1, 2160: 2 }[d.resolution];
-    var floor = { 1080: 1.5, 720: 0.7, 2160: 4 }[d.resolution] || 0;
+    var fit = sizeFit(r, d);
     var torrent = r.protocol === 'torrent';
     var protocol = torrent === prefs.preferUsenet ? 1 : 0;
     // Seeders only matter while they are few: 20 or more is a strong swarm, and past that size decides.
@@ -278,8 +295,10 @@
       -d.french,
       rank === undefined ? 3 : rank,
       h.level,
+      fit.band,
+      d.sourceRank,
       swarm,
-      r.size < floor * 1073741824 ? 1 : 0,
+      fit.distance,
       r.size
     ];
   }
@@ -431,13 +450,15 @@
   }
 
   function releaseList(controls, scroll, status, items, reload, watch) {
-    var defaults = { fr: false, multi: false, r1080: false, r720: false, r2160: false, usenet: false, torrent: false, hideJunk: true, accepted: false, max: 0, sort: 'best' };
+    var defaults = { fr: false, multi: false, r1080: false, r720: false, r2160: false, usenet: true, torrent: false, hideJunk: true, accepted: false, max: 0, sort: 'best' };
     var f = Object.assign({}, defaults, stored('releasePickerFilters', {}));
     var text = '', shown = 25;
     var bar = el('div', null, controls, 'rp-bar');
     var tools = el('div', null, controls, 'rp-bar');
     var count = el('span', null, undefined, 'rp-count');
     var torrents = items.some(function (i) { return i.release.protocol === 'torrent'; });
+    // Usenet is the default view, but an empty list would be useless: fall back to everything when there is none.
+    if (f.usenet && !items.some(function (i) { return i.release.protocol === 'usenet'; })) f.usenet = false;
     if (!SORTS[f.sort] || (f.sort === 'seeders' && !torrents)) f.sort = 'best';
     var chips = [
       ['fr', 'FR', function (i) { return i.info.french === 2; }],

@@ -9,7 +9,7 @@ internal static class Ranking
     private const double Gigabyte = 1073741824;
     private const string Subtitles = "VOSTFR|SUBFRENCH|VOST|SUBFR|FR SUBS?|FRENCH SUBS?";
 
-    internal sealed record Info(int Resolution, int French, bool Junk);
+    internal sealed record Info(int Resolution, int French, bool Junk, int Source, bool Efficient);
 
     internal static double Num(JsonNode? node) => node is JsonValue value && value.TryGetValue<double>(out var number) ? number : 0;
 
@@ -48,7 +48,34 @@ internal static class Ranking
         var cam = Has("CAM|CAMRIP|HDCAM|TS|HDTS|TELESYNC|TC|TELECINE|SCREENER|DVDSCR", name)
             || qualityName is "CAM" or "TELESYNC" or "TELECINE" or "DVDSCR";
         var french = dubbed || (tagged && !subtitled) ? 2 : multi ? 1 : 0;
-        return new Info(resolution, french, cam || disc);
+        var efficient = Has("AV1|X265|H265|H 265|HEVC", name);
+        var source = Has("REMUX|BLURAY|BDRIP|BRRIP", name) ? 0 : Has("WEB DL|WEBDL", name) ? 1 : Has("WEBRIP|WEB", name) ? 2 : Has("HDTV", name) ? 3 : 4;
+        return new Info(resolution, french, cam || disc, source, efficient);
+    }
+
+    /// <summary>
+    /// How well the file size fits what looks good for its resolution, in MB per minute so long and short films score alike.
+    /// Band 0 is inside the ideal range (about 2 GB for a 2 hour 1080p film), 3 is far outside it. Ratio is how far outside (1 = inside).
+    /// Distance is how far from the middle of the range, and Floor is the size under which the release is starved.
+    /// </summary>
+    internal static (int Band, double Distance, double Ratio, double PerMinute, double Floor) Fit(JsonNode release, Info info, int runtime)
+    {
+        var perMinute = Num(release["size"]) / 1048576.0 / (runtime > 0 ? runtime : 115);
+        var (low, high, floor) = info.Resolution switch
+        {
+            1080 => info.Efficient ? (12.5, 24.0, 8.0) : (14.0, 28.0, 11.0),
+            720 => info.Efficient ? (8.0, 14.0, 5.0) : (10.0, 18.0, 7.0),
+            2160 => (35.0, 70.0, 25.0),
+            _ => (0.0, 0.0, 0.0)
+        };
+        if (low == 0 || perMinute <= 0)
+        {
+            return (0, 0, 1, perMinute, floor);
+        }
+
+        var ratio = perMinute < low ? low / perMinute : perMinute > high ? perMinute / high : 1.0;
+        var band = ratio <= 1 ? 0 : ratio <= 1.4 ? 1 : ratio <= 2 ? 2 : 3;
+        return (band, Math.Abs(Math.Log(perMinute / Math.Sqrt(low * high))), ratio, perMinute, floor);
     }
 
     /// <summary>2 = will almost certainly not download, 1 = risky, 0 = nothing known against it.</summary>
@@ -95,8 +122,8 @@ internal static class Ranking
             level = Math.Max(level, 1);
         }
 
-        var minimum = info.Resolution switch { 720 => 1.2, 1080 => 2.0, 2160 => 6.0, _ => 0.0 };
-        if (minimum > 0 && past.Runtime > 0 && Num(release["size"]) * 8 / (past.Runtime * 60.0) / 1e6 < minimum)
+        var fit = Fit(release, info, past.Runtime);
+        if (past.Runtime > 0 && fit.Floor > 0 && fit.PerMinute < fit.Floor)
         {
             level = Math.Max(level, 1);
         }
@@ -128,23 +155,25 @@ internal static class Ranking
             var info = Describe(release);
             var size = Num(release["size"]);
             var level = Level(release, info, past, config);
+            var fit = Fit(release, info, past.Runtime);
             var torrent = Text(release["protocol"]) == "torrent";
             if (info.Junk || info.Resolution < 720 || level >= 2 || size <= 0 || size > 30 * Gigabyte
-                || (torrent && Num(release["seeders"]) < config.MinSeeders))
+                || fit.Ratio > 3 || (torrent && Num(release["seeders"]) < config.MinSeeders))
             {
                 continue;
             }
 
             var rank = info.Resolution switch { 1080 => 0, 720 => 1, 2160 => 2, _ => 3 };
-            var floor = info.Resolution switch { 1080 => 1.5, 720 => 0.7, 2160 => 4.0, _ => 0.0 };
             var key = new[]
             {
                 torrent == config.PreferUsenet ? 1 : 0,
                 -(double)info.French,
                 rank,
                 level,
+                fit.Band,
+                info.Source,
                 torrent && Num(release["seeders"]) < 20 ? 1 : 0,
-                size < floor * Gigabyte ? 1 : 0,
+                fit.Distance,
                 size
             };
             if (bestKey is null || Compare(key, bestKey) < 0)
