@@ -21,6 +21,11 @@ public class PluginConfiguration : BasePluginConfiguration
     // When a download fails, send the next best release without waiting for someone to open the picker.
     public bool AutoRetry { get; set; } = true;
     public int MaxRetries { get; set; } = 2;
+    // Uploads: the address Radarr uses to reach Jellyfin (it fetches uploaded NZB and torrent files there), and the
+    // folder uploaded movies are saved in, as Jellyfin and as Radarr see it.
+    public string JellyfinUrl { get; set; } = string.Empty;
+    public string UploadFolder { get; set; } = string.Empty;
+    public string UploadFolderForRadarr { get; set; } = string.Empty;
 }
 
 public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages

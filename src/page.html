@@ -19,12 +19,28 @@
       <div class="checkboxContainer checkboxContainer-withDescription"><label class="emby-checkbox-label"><input is="emby-checkbox" type="checkbox" class="rp-fresh"><span>Prefer newer Usenet posts</span></label><div class="fieldDescription checkboxFieldDescription">Old posts are the ones most often taken down, so between releases of the same size fit, the newer post comes first.</div></div>
       <div class="checkboxContainer checkboxContainer-withDescription"><label class="emby-checkbox-label"><input is="emby-checkbox" type="checkbox" class="rp-autoretry"><span>Retry automatically when a download fails</span></label><div class="fieldDescription checkboxFieldDescription">Sends the next best release, only for movies requested here.</div></div>
       <div class="inputContainer"><input is="emby-input" class="rp-retries" type="number" min="0" max="5" label="Extra attempts per movie"></div>
+      <h3 class="rp-section" style="margin:1.5em 0 .5em">Uploads</h3>
+      <div class="inputContainer"><input is="emby-input" class="rp-jfurl" type="url" label="Jellyfin address (as Radarr reaches it)" placeholder="http://192.168.1.10:8096"><div class="fieldDescription">Needed to upload NZB and torrent files: Radarr downloads the file from this address.</div></div>
+      <div class="inputContainer"><input is="emby-input" class="rp-upfolder" type="text" label="Upload folder (as Jellyfin sees it)" placeholder="/media/incoming"><div class="fieldDescription">Where uploaded movie files are saved. It must be a folder Radarr can also read.</div></div>
+      <div class="inputContainer"><input is="emby-input" class="rp-upfolder-radarr" type="text" label="Same folder (as Radarr sees it)" placeholder="/data/incoming"><div class="fieldDescription">Leave blank if Radarr sees it at the same path.</div></div>
       <button is="emby-button" type="button" class="raised button-submit block rp-save"><span>Save</span></button>
     </div>
     <form class="rp-search verticalSection">
       <div class="inputContainer"><input is="emby-input" class="rp-term" type="search" label="Movie title" required></div>
       <button is="emby-button" type="submit" class="raised button-submit block"><span>Search</span></button>
     </form>
+    <div class="verticalSection rp-upload">
+      <h3 class="sectionTitle">Upload</h3>
+      <div class="fieldDescription">Send a release you found yourself. The movie must already be in Radarr: search it once above.</div>
+      <div class="inputContainer"><input type="file" class="rp-nzb" accept=".nzb,.torrent"></div>
+      <div class="inputContainer"><input is="emby-input" class="rp-relname" type="text" label="Release name (optional)"><div class="fieldDescription">Radarr finds the movie from this name, for example: Title (Year) 1080p. Blank uses the file name.</div></div>
+      <button is="emby-button" type="button" class="raised button-submit block rp-send-nzb"><span>Send NZB or torrent to Radarr</span></button>
+      <div class="fieldDescription rp-nzb-status" role="status"></div>
+      <div class="inputContainer" style="margin-top:2em"><input type="file" class="rp-video" accept=".mkv,.mp4,.m4v,.avi,.mov,.ts"></div>
+      <div class="fieldDescription">Name the file like Title (Year) 1080p.mkv so Radarr recognises the movie. Large files take a while, and a reverse proxy may limit their size.</div>
+      <button is="emby-button" type="button" class="raised block rp-send-video"><span>Upload movie file and import</span></button>
+      <div class="fieldDescription rp-video-status" role="status"></div>
+    </div>
     <div class="fieldDescription rp-status" role="status"></div>
     <div class="rp-results verticalSection"></div>
   </div></div>
@@ -102,6 +118,9 @@
         config.PreferUsenet = $('.rp-usenet').checked;
         config.PreferFresh = $('.rp-fresh').checked;
         config.AutoRetry = $('.rp-autoretry').checked;
+        config.JellyfinUrl = $('.rp-jfurl').value.trim();
+        config.UploadFolder = $('.rp-upfolder').value.trim();
+        config.UploadFolderForRadarr = $('.rp-upfolder-radarr').value.trim();
         config.MaxRetries = Math.min(5, Math.max(0, parseInt($('.rp-retries').value, 10) || 0));
         return ApiClient.updatePluginConfiguration(id, config);
       });
@@ -122,6 +141,9 @@
         $('.rp-usenet').checked = config.PreferUsenet !== false;
         $('.rp-fresh').checked = config.PreferFresh !== false;
         $('.rp-autoretry').checked = config.AutoRetry !== false;
+        $('.rp-jfurl').value = config.JellyfinUrl || '';
+        $('.rp-upfolder').value = config.UploadFolder || '';
+        $('.rp-upfolder-radarr').value = config.UploadFolderForRadarr || '';
         $('.rp-retries').value = config.MaxRetries === undefined ? 2 : config.MaxRetries;
         // The saved key is never put back into the page.
         $('.rp-key').value = '';
@@ -129,6 +151,50 @@
         var ready = config.RadarrUrl && config.ApiKey && config.QualityProfileId && config.RootFolderPath;
         $('.rp-settings').classList.toggle('hide', Boolean(ready));
         if (config.RadarrUrl && config.ApiKey) loadOptions().catch(function (e) { status(e.message); });
+      });
+    });
+    // Files go as the raw request body so a large movie is never held in memory by the browser or the form parser.
+    function upload(path, file, onProgress) {
+      return new Promise(function (resolve, reject) {
+        var request = new XMLHttpRequest();
+        request.open('POST', ApiClient.getUrl('ReleasePicker/' + path));
+        request.setRequestHeader('Content-Type', 'application/octet-stream');
+        request.setRequestHeader('Authorization', 'MediaBrowser Client="' + (ApiClient.appName() || 'Jellyfin Web') + '", Device="' + (ApiClient.deviceName() || 'Browser')
+          + '", DeviceId="' + (ApiClient.deviceId() || 'release-picker') + '", Version="' + (ApiClient.appVersion() || '1') + '", Token="' + ApiClient.accessToken() + '"');
+        if (onProgress) request.upload.onprogress = function (e) { if (e.lengthComputable) onProgress(e.loaded / e.total); };
+        request.onload = function () {
+          var data = {};
+          try { data = JSON.parse(request.responseText); } catch (e) { /* not JSON */ }
+          if (request.status >= 200 && request.status < 300) resolve(data);
+          else reject(new Error(data.error || 'Upload failed (' + request.status + ').'));
+        };
+        request.onerror = function () { reject(new Error('The upload was interrupted.')); };
+        request.send(file);
+      });
+    }
+    function sender(buttonClass, inputClass, statusClass, run) {
+      var go = $(buttonClass), out = $(statusClass);
+      go.addEventListener('click', function () {
+        var file = $(inputClass).files[0];
+        if (!file) { out.textContent = 'Choose a file first.'; return; }
+        go.disabled = true;
+        out.textContent = 'Uploading…';
+        run(file, out).catch(function (e) { out.textContent = e.message; }).then(function () { go.disabled = false; });
+      });
+    }
+    sender('.rp-send-nzb', '.rp-nzb', '.rp-nzb-status', function (file, out) {
+      var name = $('.rp-relname').value.trim();
+      return upload('UploadRelease?name=' + encodeURIComponent(file.name) + (name ? '&title=' + encodeURIComponent(name) : ''), file).then(function (r) {
+        out.textContent = r.accepted ? 'Sent to Radarr as "' + r.title + '". Follow it in Radarr under Activity.'
+          : 'Radarr refused it' + (r.rejections && r.rejections.length ? ': ' + r.rejections.join('; ') : '.');
+      });
+    });
+    sender('.rp-send-video', '.rp-video', '.rp-video-status', function (file, out) {
+      return upload('UploadMovie?name=' + encodeURIComponent(file.name), file, function (done) {
+        out.textContent = 'Uploading… ' + Math.round(done * 100) + ' %';
+      }).then(function (r) {
+        out.textContent = r.importing ? 'Uploaded. Radarr was asked to import it; follow it in Radarr under Activity.'
+          : 'Saved in the upload folder, but Radarr did not start the import: ' + (r.warning || 'unknown reason') + '. Check that Radarr can see the folder.';
       });
     });
     $('.rp-toggle').addEventListener('click', function () { $('.rp-settings').classList.toggle('hide'); });

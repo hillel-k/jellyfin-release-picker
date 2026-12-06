@@ -26,7 +26,7 @@ async function ok(method, path, body) {
 // The release picker on Jellyfin's own search page, reached by typing like a user.
 async function searchPage(page) {
   const html = await (await fetch(base + '/web/')).text();
-  assert(/ReleasePicker\/search\.js\?v=1\.15\.0\.0/.test(html), 'versioned script must be injected into index.html');
+  assert(/ReleasePicker\/search\.js\?v=1\.16\.0\.0/.test(html), 'versioned script must be injected into index.html');
   const script = await fetch(base + '/ReleasePicker/search.js');
   assert.strictEqual(script.headers.get('cache-control'), 'no-cache');
   await page.evaluate(() => { location.hash = '#/search'; });
@@ -241,6 +241,26 @@ async function preview(page, ui) {
     const config = await ok('GET', `/Plugins/${pluginId}/Configuration`);
     assert.strictEqual(config.QualityProfileId, 4);
     assert.strictEqual(config.RootFolderPath, '/movies');
+
+    // Uploads: an NZB is held at a random link Radarr can fetch, and Radarr is asked to take it.
+    await ok('POST', `/Plugins/${pluginId}/Configuration`, { ...config, JellyfinUrl: base });
+    const upload = (path, body) => fetch(base + '/ReleasePicker/' + path, {
+      method: 'POST', body, headers: { authorization: client + `, Token="${token}"`, 'content-type': 'application/octet-stream' } });
+    const nzb = '<?xml version="1.0"?><nzb xmlns="http://www.newzbin.com/DTD/2003/nzb"><file/></nzb>';
+    const sent = await upload('UploadRelease?name=Test.Movie.2020.1080p.nzb', nzb);
+    assert.strictEqual(sent.status, 200, 'an NZB upload is accepted');
+    assert.strictEqual((await sent.json()).accepted, true);
+    const pushed = (await (await fetch('http://127.0.0.1:7878/_log')).json()).filter(l => l.route === 'POST release/push').pop();
+    assert.strictEqual(pushed.body.protocol, 'usenet');
+    assert.strictEqual(pushed.body.title, 'Test.Movie.2020.1080p');
+    assert.strictEqual(await (await fetch(pushed.body.downloadUrl)).text(), nzb, 'Radarr can fetch the uploaded file without signing in');
+    assert.strictEqual((await fetch(pushed.body.downloadUrl.replace(/File\/[0-9a-f]+\//, 'File/' + '0'.repeat(48) + '/'))).status, 404, 'a guessed link finds nothing');
+    assert.strictEqual((await upload('UploadRelease?name=notes.txt', nzb)).status, 400, 'only NZB and torrent files');
+    assert.strictEqual((await upload('UploadRelease?name=Fake.nzb', 'not an nzb')).status, 400, 'content is checked');
+    assert.strictEqual((await upload('UploadMovie?name=movie.exe', 'x')).status, 400, 'only video files');
+    assert.strictEqual((await upload('UploadMovie?name=' + encodeURIComponent('../movie.mkv'), 'x')).status, 400, 'no path in the file name');
+    assert.strictEqual((await upload('UploadMovie?name=movie.mkv', 'x')).status, 400, 'an upload folder must be set first');
+    await ok('POST', `/Plugins/${pluginId}/Configuration`, config);
 
     await page.reload();
     await ui.locator('.rp-term').waitFor();
