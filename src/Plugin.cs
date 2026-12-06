@@ -11,6 +11,10 @@ public class PluginConfiguration : BasePluginConfiguration
     public string ApiKey { get; set; } = string.Empty;
     public int QualityProfileId { get; set; }
     public string RootFolderPath { get; set; } = string.Empty;
+    // Ranking: how long the Usenet provider keeps posts, the fewest seeders worth trusting, and which protocol wins a tie.
+    public int RetentionDays { get; set; } = 3000;
+    public int MinSeeders { get; set; } = 5;
+    public bool PreferUsenet { get; set; } = true;
 }
 
 public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages

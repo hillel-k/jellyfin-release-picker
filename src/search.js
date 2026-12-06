@@ -33,6 +33,10 @@
     failedBefore: ['Already failed', 'A déjà échoué'], caution: ['Caution', 'Prudence'], noIssue: ['No known issue', 'Aucun problème connu'],
     fresh: ['posted less than 2 h ago, may still be uploading', 'publiée il y a moins de 2 h, peut-être incomplète'],
     old: ['very old, may have expired at your provider', 'très ancienne, peut avoir expiré chez votre fournisseur'],
+    expiredPost: ['older than your Usenet retention, likely gone', 'plus ancienne que votre rétention Usenet, probablement disparue'],
+    nearExpiry: ['close to your Usenet retention, may be incomplete', 'proche de votre rétention Usenet, peut être incomplète'],
+    noSeeders: ['no seeders, will not download', 'aucune source, ne se téléchargera pas'],
+    fewSeeders: ['few seeders, may stall', 'peu de sources, risque de blocage'],
     thin: ['unusually small for its resolution', 'anormalement petite pour sa résolution'],
     unreliable: ['downloads failed from this indexer', 'téléchargements échoués avec cet indexeur'],
     healthNote: ['Radarr cannot check that a Usenet post is complete. These are warnings from past results and the post itself.', 'Radarr ne peut pas vérifier qu’un envoi Usenet est complet. Ce sont des indices tirés des résultats passés et de l’envoi.'],
@@ -211,25 +215,54 @@
       audio: has('ATMOS') ? 'Atmos' : has('TRUEHD') ? 'TrueHD' : has('DTS HD|DTSHD') ? 'DTS-HD' : has('DTS') ? 'DTS' : ''
     };
   }
+  // Set from the plugin settings before the first ranking; these are the defaults.
+  var prefs = { retentionDays: 3000, minSeeders: 5, preferUsenet: true };
+  function loadPrefs() {
+    return api('Preferences').then(function (p) { prefs = p; }).catch(function () {});
+  }
+  // 2 = will almost certainly not download, 1 = risky, 0 = nothing known against it.
   function health(r, d) {
     if (r.failedBefore) return { level: 2, label: t('failedBefore'), reasons: [] };
-    var reasons = [];
-    var hours = (r.age || 0) * 24;
-    if (r.protocol === 'usenet' && r.ageHours !== undefined && r.ageHours !== null) hours = r.ageHours;
-    if (r.protocol === 'usenet' && r.ageHours !== undefined && r.ageHours !== null && hours < 2) reasons.push(t('fresh'));
-    if (r.protocol === 'usenet' && r.age > 2500) reasons.push(t('old'));
+    var reasons = [], level = 0;
+    function flag(severity, text) { reasons.push(text); level = Math.max(level, severity); }
+    var usenet = r.protocol === 'usenet', torrent = r.protocol === 'torrent';
+    var hours = usenet && r.ageHours !== undefined && r.ageHours !== null ? r.ageHours : (r.age || 0) * 24;
+    if (usenet && hours < 2) flag(1, t('fresh'));
+    if (usenet && prefs.retentionDays > 0) {
+      if (r.age > prefs.retentionDays) flag(2, t('expiredPost'));
+      else if (r.age > prefs.retentionDays * 0.9) flag(1, t('nearExpiry'));
+    } else if (usenet && r.age > 2500) flag(1, t('old'));
+    if (torrent && !r.seeders) flag(2, t('noSeeders'));
+    else if (torrent && r.seeders < prefs.minSeeders) flag(1, t('fewSeeders') + ' (' + r.seeders + ')');
     var minimum = { 720: 1.2, 1080: 2, 2160: 6 }[d.resolution];
-    if (minimum && r.runtime > 0 && r.size * 8 / (r.runtime * 60) / 1e6 < minimum) reasons.push(t('thin'));
-    if (r.indexerTotal >= 5 && r.indexerFailed / r.indexerTotal >= 0.4) reasons.push(r.indexerFailed + ' / ' + r.indexerTotal + ' ' + t('unreliable'));
-    return reasons.length ? { level: 1, label: t('caution'), reasons: reasons } : { level: 0, label: t('noIssue'), reasons: [] };
+    if (minimum && r.runtime > 0 && r.size * 8 / (r.runtime * 60) / 1e6 < minimum) flag(1, t('thin'));
+    if (r.indexerTotal >= 5 && r.indexerFailed / r.indexerTotal >= 0.4) flag(1, r.indexerFailed + ' / ' + r.indexerTotal + ' ' + t('unreliable'));
+    return { level: level, label: level ? t('caution') : t('noIssue'), reasons: reasons };
   }
-  // Accepted, alive, watchable, HD, French, then 1080p / 720p / 4K, then the smallest file that is not suspiciously small.
+  // Lower sorts first. Hard problems come last whatever else is good, then Radarr's own order of
+  // importance: language and quality first, then protocol, then how alive the release looks, then size.
   function bestKey(item) {
-    var r = item.release, d = item.info;
+    var r = item.release, d = item.info, h = health(r, d);
     var rank = { 1080: 0, 720: 1, 2160: 2 }[d.resolution];
     var floor = { 1080: 1.5, 720: 0.7, 2160: 4 }[d.resolution] || 0;
-    return [r.failedBefore ? 1 : 0, r.rejected ? 1 : 0, r.protocol === 'torrent' && !r.seeders ? 1 : 0, d.junk ? 1 : 0,
-      d.resolution >= 720 ? 0 : 1, -d.french, rank === undefined ? 3 : rank, health(r, d).level, r.size < floor * 1073741824 ? 1 : 0, r.size];
+    var torrent = r.protocol === 'torrent';
+    var protocol = torrent === prefs.preferUsenet ? 1 : 0;
+    // Healthier torrents first, with returns diminishing past 50 seeders; a Usenet post's freshness does not matter.
+    var swarm = torrent ? -Math.min(r.seeders || 0, 50) : 0;
+    return [
+      r.failedBefore ? 1 : 0,
+      r.rejected ? 1 : 0,
+      d.junk ? 1 : 0,
+      d.resolution >= 720 ? 0 : 1,
+      h.level >= 2 || (torrent && r.seeders < prefs.minSeeders) ? 1 : 0,
+      -d.french,
+      rank === undefined ? 3 : rank,
+      h.level,
+      protocol,
+      swarm,
+      r.size < floor * 1073741824 ? 1 : 0,
+      r.size
+    ];
   }
   function compare(a, b) {
     for (var i = 0; i < a.length; i++) if (a[i] !== b[i]) return a[i] < b[i] ? -1 : 1;
@@ -290,7 +323,7 @@
     function search() {
       if (!pending[movie.tmdbId]) {
         var request = api('Movies', { TmdbId: movie.tmdbId }).then(function (added) {
-          return api('Releases?movieId=' + added.id);
+          return loadPrefs().then(function () { return api('Releases?movieId=' + added.id); });
         }).then(function (releases) {
           // Radarr keeps a search for 30 minutes; keep ours a little shorter.
           cache[movie.tmdbId] = { at: Date.now(), items: releases.map(function (r) { return { release: r, info: describe(r) }; }) };

@@ -1,4 +1,4 @@
-<div id="releasePickerPage" data-role="page" class="page type-interior pluginConfigurationPage" data-require="emby-input,emby-button,emby-select">
+<div id="releasePickerPage" data-role="page" class="page type-interior pluginConfigurationPage" data-require="emby-input,emby-button,emby-select,emby-checkbox">
   <div data-role="content"><div class="content-primary">
     <div class="verticalSection">
       <div class="sectionTitleContainer flex align-items-center">
@@ -12,6 +12,9 @@
       <button is="emby-button" type="button" class="raised block rp-connect"><span>Connect</span></button>
       <div class="selectContainer"><select is="emby-select" class="rp-profile" label="Quality profile"></select></div>
       <div class="selectContainer"><select is="emby-select" class="rp-root" label="Root folder"></select></div>
+      <div class="inputContainer"><input is="emby-input" class="rp-retention" type="number" min="0" label="Usenet retention (days)"><div class="fieldDescription">How long your Usenet provider keeps posts. Older posts rank last. 0 turns this off.</div></div>
+      <div class="inputContainer"><input is="emby-input" class="rp-seeders" type="number" min="0" label="Minimum seeders"><div class="fieldDescription">Torrents with fewer seeders rank below healthy ones.</div></div>
+      <div class="checkboxContainer checkboxContainer-withDescription"><label class="emby-checkbox-label"><input is="emby-checkbox" type="checkbox" class="rp-usenet"><span>Prefer Usenet over torrents</span></label></div>
       <button is="emby-button" type="button" class="raised button-submit block rp-save"><span>Save</span></button>
     </div>
     <form class="rp-search verticalSection">
@@ -90,6 +93,9 @@
         config.ApiKey = $('.rp-key').value.trim() || config.ApiKey || '';
         config.QualityProfileId = Number($('.rp-profile').value || config.QualityProfileId || 0);
         config.RootFolderPath = $('.rp-root').value || config.RootFolderPath || '';
+        config.RetentionDays = Math.max(0, parseInt($('.rp-retention').value, 10) || 0);
+        config.MinSeeders = Math.max(0, parseInt($('.rp-seeders').value, 10) || 0);
+        config.PreferUsenet = $('.rp-usenet').checked;
         return ApiClient.updatePluginConfiguration(id, config);
       });
     }
@@ -104,6 +110,9 @@
     page.addEventListener('pageshow', function () {
       ApiClient.getPluginConfiguration(id).then(function (config) {
         $('.rp-url').value = config.RadarrUrl || '';
+        $('.rp-retention').value = config.RetentionDays === undefined ? 3000 : config.RetentionDays;
+        $('.rp-seeders').value = config.MinSeeders === undefined ? 5 : config.MinSeeders;
+        $('.rp-usenet').checked = config.PreferUsenet !== false;
         // The saved key is never put back into the page.
         $('.rp-key').value = '';
         $('.rp-key').placeholder = config.ApiKey ? 'Saved. Leave blank to keep it.' : '';

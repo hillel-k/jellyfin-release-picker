@@ -50,6 +50,14 @@ public class ReleasePickerController : ControllerBase
         ["rootFolders"] = await Radarr(HttpMethod.Get, "rootfolder")
     });
 
+    [HttpGet("Preferences")]
+    public ActionResult Preferences() => Ok(new
+    {
+        retentionDays = Math.Max(0, Config.RetentionDays),
+        minSeeders = Math.Max(0, Config.MinSeeders),
+        preferUsenet = Config.PreferUsenet
+    });
+
     [HttpGet("Search")]
     public Task<ActionResult> Search([FromQuery] string? term, [FromQuery] string? q, [FromQuery] string? query)
     {
