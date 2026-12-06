@@ -150,7 +150,7 @@ public class UploadController : ControllerBase
         }
 
         var target = Path.Combine(folder, file);
-        if (File.Exists(target))
+        if (System.IO.File.Exists(target))
         {
             return Fail(409, "A file with that name is already in the upload folder.");
         }
@@ -167,13 +167,13 @@ public class UploadController : ControllerBase
                 }
             }
 
-            File.Move(partial, target);
+            System.IO.File.Move(partial, target);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or OperationCanceledException)
         {
             try
             {
-                File.Delete(partial);
+                System.IO.File.Delete(partial);
             }
             catch (Exception cleanup) when (cleanup is IOException or UnauthorizedAccessException)
             {
