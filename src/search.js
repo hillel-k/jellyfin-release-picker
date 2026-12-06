@@ -381,7 +381,7 @@
             + (typeof found.progress === 'number' ? ' · ' + found.progress + '%' : '') + (found.detail ? ' · ' + found.detail : '');
           if (['downloadFailed', 'attention', 'lost'].indexOf(found.state) >= 0) {
             line.style.color = 'var(--bad)';
-            button(t('next'), line, function () { line.remove(); delete cache[movie.tmdbId]; load(); }, 'button-submit rp-next');
+            button(t('next'), line, function () { line.remove(); delete cache[movie.tmdbId]; load(); }, 'button-submit rp-next', 'skip_next');
             clearInterval(watching);
           }
         }).catch(function () {});
@@ -482,7 +482,7 @@
       search.setAttribute('aria-label', t('filter'));
       search.value = text;
       search.addEventListener('input', function () { text = search.value.toLowerCase(); shown = 25; draw(); });
-      button(t('again'), tools, reload, 'rp-again');
+      button(t('again'), tools, reload, 'rp-again', 'refresh');
       tools.appendChild(count);
     }
     function visible() {
@@ -589,7 +589,7 @@
     var state = el('div', null, row, 'rp-state');
     var mark = el('div', h.label, state, 'ui-dot rp-healthmark');
     mark.style.setProperty('--tone', ['var(--ok)', 'var(--warn)', 'var(--bad)'][h.level]);
-    if (h.reasons.length) el('span', h.reasons.join('; '), state, 'rp-why');
+    if (h.reasons.length) { el('span', h.reasons.join('; '), state, 'rp-why'); mark.title = h.reasons.join('; '); }
     if (r.rejections && r.rejections.length) {
       var details = el('details', null, state);
       el('summary', t('rejected') + ' (' + r.rejections.length + ')', details);
