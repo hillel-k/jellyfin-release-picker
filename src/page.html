@@ -21,7 +21,7 @@
       <div class="inputContainer"><input is="emby-input" class="rp-retries" type="number" min="0" max="5" label="Extra attempts per movie"></div>
       <h3 class="rp-section" style="margin:1.5em 0 .5em">Uploads</h3>
       <div class="inputContainer"><input is="emby-input" class="rp-jfurl" type="url" label="Jellyfin address (as Radarr reaches it)" placeholder="http://192.168.1.10:8096"><div class="fieldDescription">Needed to upload NZB and torrent files: Radarr downloads the file from this address.</div></div>
-      <div class="inputContainer"><input is="emby-input" class="rp-upfolder" type="text" label="Upload folder (as Jellyfin sees it)" placeholder="/media/incoming"><div class="fieldDescription">Where uploaded movie files are saved. It must be a folder Radarr can also read.</div></div>
+      <div class="inputContainer"><input is="emby-input" class="rp-upfolder" type="text" label="Upload folder (as Jellyfin sees it)" placeholder="/media/incoming"><div class="fieldDescription">Where uploaded movie files are stored. Radarr must be able to read this folder too.</div></div>
       <div class="inputContainer"><input is="emby-input" class="rp-upfolder-radarr" type="text" label="Same folder (as Radarr sees it)" placeholder="/data/incoming"><div class="fieldDescription">Leave blank if Radarr sees it at the same path.</div></div>
       <button is="emby-button" type="button" class="raised button-submit block rp-save"><span>Save</span></button>
     </div>
