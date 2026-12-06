@@ -62,10 +62,16 @@
     return node;
   }
   // Styled by class only: Jellyfin's custom-element polyfill rejects createElement's { is } option.
-  function button(label, parent, click, extra) {
-    var b = el('button', null, parent, 'ui-btn ' + (extra || ''));
+  // With an icon name the button is icon-only on wide screens: the label stays for screen readers, the tooltip and phones.
+  function button(label, parent, click, extra, iconName) {
+    var b = el('button', null, parent, 'ui-btn ' + (extra || '') + (iconName ? ' ui-icon' : ''));
     b.type = 'button';
-    el('span', label, b);
+    if (iconName) {
+      var glyph = el('span', null, b, 'material-icons ' + iconName);
+      glyph.setAttribute('aria-hidden', 'true');
+      b.title = label;
+    }
+    el('span', label, b, iconName ? 'ui-label' : '');
     b.addEventListener('click', function () { click(b); });
     return b;
   }
@@ -120,6 +126,10 @@
     '.ui-btn:hover{background:rgba(255,255,255,.07)}.ui-btn:disabled{opacity:.45;cursor:default}',
     '.ui-btn.button-submit{background:var(--accent);border-color:var(--accent);color:#fff}.ui-btn.button-submit:hover{filter:brightness(1.1)}',
     '.ui-btn.block{display:flex;width:100%;margin-top:12px}',
+    '.ui-btn.ui-icon{width:36px;padding:0;flex:none}.ui-btn.ui-icon .material-icons{font-size:20px}',
+    '.ui-btn.ui-icon .ui-label{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}',
+    '.ui-btn.ui-icon.rp-armed{width:auto;padding:0 14px}.ui-btn.ui-icon.rp-armed .ui-label{position:static;width:auto;height:auto;overflow:visible;clip:auto}',
+    '.ui-btn.ui-icon.rp-close{border-color:transparent}',
     '.rp-box :focus-visible,.rp-view :focus-visible{outline:2px solid var(--accent);outline-offset:2px}',
     '.ui-badge{display:inline-block;padding:0 6px;border:1px solid var(--line);border-radius:4px;font-size:11px;font-weight:600;line-height:18px;color:var(--muted)}',
     '.ui-badge.accent{color:var(--accent);border-color:rgba(0,164,220,.45);background:rgba(0,164,220,.1)}',
@@ -143,7 +153,7 @@
     '.rp-scroll{flex:1;overflow:auto;padding:0 20px 20px}',
     '.rp-colhead,.rp-release{display:grid;grid-template-columns:minmax(0,1fr) 120px 170px 104px;column-gap:16px;align-items:center}',
     '.rp-colhead{position:sticky;top:0;z-index:1;padding:10px 0;background:var(--surface);border-bottom:1px solid var(--line);color:var(--muted);font-size:12px;font-weight:500}',
-    '.rp-release{padding:12px 0;border-bottom:1px solid var(--line)}.rp-release .ui-btn{width:100%}',
+    '.rp-release{padding:12px 0;border-bottom:1px solid var(--line)}.rp-release .ui-btn{width:100%}.rp-release .ui-btn.ui-icon:not(.rp-armed){width:36px;justify-self:end}',
     '.rp-main{min-width:0}.rp-line{display:flex;flex-wrap:wrap;gap:6px;align-items:center}.rp-spec{margin-right:2px;font-weight:600}',
     '.rp-name{display:block;width:100%;margin:2px 0 0;padding:0;text-align:left;font:inherit;font-size:12px;color:var(--muted);background:none;border:0;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
     '.rp-name[aria-expanded=true]{white-space:normal;overflow-wrap:anywhere}',
@@ -178,7 +188,7 @@
     '@media (max-width:700px){',
     '.rp-box{width:100vw;height:100dvh;border:0;border-radius:0}.rp-head,.rp-scroll{padding-left:12px;padding-right:12px}.rp-title .rp-poster{display:none}',
     '.rp-head .rp-bar{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}.rp-head .rp-bar::-webkit-scrollbar{display:none}.rp-head .rp-bar>*{flex:0 0 auto}.rp-count{margin-left:0}',
-    '.rp-colhead{display:none}.rp-release{grid-template-columns:minmax(0,1fr) minmax(0,1fr);row-gap:8px}.rp-release>.rp-main,.rp-release>.ui-btn{grid-column:1/-1}.rp-release .ui-btn{height:44px}',
+    '.rp-colhead{display:none}.rp-release{grid-template-columns:minmax(0,1fr) minmax(0,1fr);row-gap:8px}.rp-release>.rp-main,.rp-release>.ui-btn{grid-column:1/-1}.rp-release .ui-btn{height:44px}.rp-release .ui-btn.ui-icon:not(.rp-armed){width:100%;justify-self:stretch}.rp-release .ui-btn.ui-icon .ui-label{position:static;width:auto;height:auto;overflow:visible;clip:auto}.rp-release .ui-btn.ui-icon{gap:8px}',
     '.rr-item,.rr-film{grid-template-columns:48px minmax(0,1fr);row-gap:8px;padding:12px}.rr-item .rp-poster{width:48px;align-self:start}.rr-actions{grid-column:1/-1;flex-direction:row;flex-wrap:wrap}',
     '.rr-film{grid-template-columns:40px minmax(0,1fr)}.rr-event{grid-template-columns:1fr}}'
   ].join(''), document.head);
@@ -314,7 +324,7 @@
     var art = movie.remotePoster || movie.poster;
     if (art) poster(art, top);
     el('h2', movie.title + ' (' + movie.year + ')', top);
-    button(t('close'), top, close, 'rp-close').focus();
+    button(t('close'), top, close, 'rp-close', 'close').focus();
     var status = el('div', movie.hasFile ? t('hasFile') : '', head, 'rp-status');
     status.setAttribute('role', 'status');
     var controls = el('div', null, head);
@@ -594,7 +604,9 @@
       if (item.pending || item.sent) return;
       if (risky && !item.armed) {
         item.armed = true;
-        b.firstChild.textContent = t('confirm');
+        b.querySelector('.ui-label').textContent = t('confirm');
+        b.title = t('confirm');
+        b.classList.add('rp-armed');
         return;
       }
       item.pending = true;
@@ -618,7 +630,7 @@
         item.pending = false;
         redraw();
       });
-    }, (r.rejected || r.failedBefore ? 'rp-grab' : 'button-submit rp-grab'));
+    }, (r.rejected || r.failedBefore ? 'rp-grab' : 'button-submit rp-grab') + (item.armed ? ' rp-armed' : ''), item.sent ? 'check' : item.pending ? 'hourglass_empty' : 'download');
     grab.disabled = Boolean(item.sent || item.pending);
     grab.setAttribute('aria-label', t('download') + ' ' + (d.resolution || '') + ' ' + gigabytes(r.size) + ' ' + r.title);
   }
@@ -646,7 +658,7 @@
     var head = el('div', null, wrap, 'rr-top');
     el('h1', t('requests'), head);
     var updated = el('span', '', head, 'rr-meta');
-    button(t('refresh'), head, function () { load(true); }, 'rp-refresh');
+    button(t('refresh'), head, function () { load(true); }, 'rp-refresh', 'refresh');
     var summary = el('div', null, wrap, 'rr-summary');
     var status = el('div', '', wrap, 'rr-summary rr-status');
     status.setAttribute('role', 'status');
