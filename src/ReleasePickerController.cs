@@ -55,7 +55,8 @@ public class ReleasePickerController : ControllerBase
     {
         retentionDays = Math.Max(0, Config.RetentionDays),
         minSeeders = Math.Max(0, Config.MinSeeders),
-        preferUsenet = Config.PreferUsenet
+        preferUsenet = Config.PreferUsenet,
+        preferFresh = Config.PreferFresh
     });
 
     [HttpGet("Search")]

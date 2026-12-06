@@ -16,6 +16,8 @@ public class PluginConfiguration : BasePluginConfiguration
     public int RetentionDays { get; set; } = 3000;
     public int MinSeeders { get; set; } = 5;
     public bool PreferUsenet { get; set; } = true;
+    // Among Usenet posts of the same size fit, the newer one first: old posts are the ones most often removed.
+    public bool PreferFresh { get; set; } = true;
     // When a download fails, send the next best release without waiting for someone to open the picker.
     public bool AutoRetry { get; set; } = true;
     public int MaxRetries { get; set; } = 2;

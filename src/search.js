@@ -274,7 +274,7 @@
     };
   }
   // Set from the plugin settings before the first ranking; these are the defaults.
-  var prefs = { retentionDays: 3000, minSeeders: 5, preferUsenet: true };
+  var prefs = { retentionDays: 3000, minSeeders: 5, preferUsenet: true, preferFresh: true };
   function loadPrefs() {
     return api('Preferences').then(function (p) { prefs = p; }).catch(function () {});
   }
@@ -307,6 +307,8 @@
     var protocol = torrent === prefs.preferUsenet ? 1 : 0;
     // Seeders only matter while they are few: 20 or more is a strong swarm, and past that size decides.
     var swarm = torrent && r.seeders < 20 ? 1 : 0;
+    // Old Usenet posts are the ones most often taken down: within the same size fit, newer first.
+    var stale = torrent || prefs.preferFresh === false ? 0 : r.age <= 14 ? 0 : r.age <= 90 ? 1 : r.age <= 365 ? 2 : r.age <= 1000 ? 3 : 4;
     return [
       r.failedBefore ? 1 : 0,
       r.rejected ? 1 : 0,
@@ -318,6 +320,7 @@
       rank === undefined ? 3 : rank,
       h.level,
       fit.band,
+      stale,
       d.sourceRank,
       swarm,
       fit.distance,

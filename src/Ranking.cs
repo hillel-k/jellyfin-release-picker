@@ -157,6 +157,8 @@ internal static class Ranking
             var level = Level(release, info, past, config);
             var fit = Fit(release, info, past.Runtime);
             var torrent = Text(release["protocol"]) == "torrent";
+            var age = Num(release["age"]);
+            var stale = torrent || !config.PreferFresh ? 0 : age <= 14 ? 0 : age <= 90 ? 1 : age <= 365 ? 2 : age <= 1000 ? 3 : 4;
             if (info.Junk || info.Resolution < 720 || level >= 2 || size <= 0 || size > 30 * Gigabyte
                 || fit.Ratio > 3 || (torrent && Num(release["seeders"]) < config.MinSeeders))
             {
@@ -171,6 +173,7 @@ internal static class Ranking
                 rank,
                 level,
                 fit.Band,
+                stale,
                 info.Source,
                 torrent && Num(release["seeders"]) < 20 ? 1 : 0,
                 fit.Distance,

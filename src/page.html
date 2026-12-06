@@ -16,6 +16,7 @@
       <div class="inputContainer"><input is="emby-input" class="rp-retention" type="number" min="0" label="Usenet retention (days)"><div class="fieldDescription">How long your Usenet provider keeps posts. Older posts rank last. 0 turns this off.</div></div>
       <div class="inputContainer"><input is="emby-input" class="rp-seeders" type="number" min="0" label="Minimum seeders"><div class="fieldDescription">Torrents with fewer seeders rank below healthy ones.</div></div>
       <div class="checkboxContainer checkboxContainer-withDescription"><label class="emby-checkbox-label"><input is="emby-checkbox" type="checkbox" class="rp-usenet"><span>Usenet first, torrents only as a fallback</span></label></div>
+      <div class="checkboxContainer checkboxContainer-withDescription"><label class="emby-checkbox-label"><input is="emby-checkbox" type="checkbox" class="rp-fresh"><span>Prefer newer Usenet posts</span></label><div class="fieldDescription checkboxFieldDescription">Old posts are the ones most often taken down, so between releases of the same size fit, the newer post comes first.</div></div>
       <div class="checkboxContainer checkboxContainer-withDescription"><label class="emby-checkbox-label"><input is="emby-checkbox" type="checkbox" class="rp-autoretry"><span>Retry automatically when a download fails</span></label><div class="fieldDescription checkboxFieldDescription">Sends the next best release, only for movies requested here.</div></div>
       <div class="inputContainer"><input is="emby-input" class="rp-retries" type="number" min="0" max="5" label="Extra attempts per movie"></div>
       <button is="emby-button" type="button" class="raised button-submit block rp-save"><span>Save</span></button>
@@ -99,6 +100,7 @@
         config.RetentionDays = Math.max(0, parseInt($('.rp-retention').value, 10) || 0);
         config.MinSeeders = Math.max(0, parseInt($('.rp-seeders').value, 10) || 0);
         config.PreferUsenet = $('.rp-usenet').checked;
+        config.PreferFresh = $('.rp-fresh').checked;
         config.AutoRetry = $('.rp-autoretry').checked;
         config.MaxRetries = Math.min(5, Math.max(0, parseInt($('.rp-retries').value, 10) || 0));
         return ApiClient.updatePluginConfiguration(id, config);
@@ -118,6 +120,7 @@
         $('.rp-retention').value = config.RetentionDays === undefined ? 3000 : config.RetentionDays;
         $('.rp-seeders').value = config.MinSeeders === undefined ? 5 : config.MinSeeders;
         $('.rp-usenet').checked = config.PreferUsenet !== false;
+        $('.rp-fresh').checked = config.PreferFresh !== false;
         $('.rp-autoretry').checked = config.AutoRetry !== false;
         $('.rp-retries').value = config.MaxRetries === undefined ? 2 : config.MaxRetries;
         // The saved key is never put back into the page.
