@@ -138,7 +138,7 @@ async function preview(page, ui) {
   await dialog.locator('.rp-choose').click();
   await dialog.getByText('5 / 6 releases').waitFor();
   const sizes = async () => (await dialog.locator('.rp-size').allInnerTexts()).map(t => parseFloat(t));
-  assert.deepStrictEqual(await sizes(), [4.2, 6.8, 2.5, 9.7, 18.4], 'best match: French HD, compact first; CAM hidden');
+  assert.deepStrictEqual(await sizes(), [4.2, 6.8, 9.7, 2.5, 18.4], 'best match: French HD, well seeded, compact first; CAM hidden');
   assert((await dialog.locator('.rp-release').first().innerText()).includes('Best match'));
   await page.screenshot({ path: 'preview/2-releases.png' });
   await dialog.locator('.rp-sort').selectOption('small');

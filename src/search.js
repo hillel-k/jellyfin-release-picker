@@ -247,8 +247,8 @@
     var floor = { 1080: 1.5, 720: 0.7, 2160: 4 }[d.resolution] || 0;
     var torrent = r.protocol === 'torrent';
     var protocol = torrent === prefs.preferUsenet ? 1 : 0;
-    // Healthier torrents first, with returns diminishing past 50 seeders; a Usenet post's freshness does not matter.
-    var swarm = torrent ? -Math.min(r.seeders || 0, 50) : 0;
+    // Seeders only matter while they are few: 20 or more is a strong swarm, and past that size decides.
+    var swarm = torrent && r.seeders < 20 ? 1 : 0;
     return [
       r.failedBefore ? 1 : 0,
       r.rejected ? 1 : 0,
