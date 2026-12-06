@@ -178,6 +178,8 @@ public class ReleasePickerController : ControllerBase
             .OrderByDescending(m => m!["added"]?.ToString(), StringComparer.Ordinal);
         var queue = (await Radarr(HttpMethod.Get, "queue/details"))!.AsArray();
         var history = await RecentHistory();
+        var seen = new HashSet<int>();
+        var now = DateTimeOffset.UtcNow;
         foreach (var movie in movies)
         {
             var id = movie!["id"]!.GetValue<int>();
@@ -201,6 +203,47 @@ public class ReleasePickerController : ControllerBase
 
             var size = item?["size"]?.GetValue<double>() ?? 0;
             var grab = history.FirstOrDefault(r => r["movieId"]?.GetValue<int>() == id && r["eventType"]?.ToString() == "grabbed");
+            var progress = size > 0 ? (int)Math.Round(100 * (1 - ((item!["sizeleft"]?.GetValue<double>() ?? 0) / size))) : (int?)null;
+            var release = (item?["title"] ?? latest?["sourceTitle"])?.ToString();
+            var releaseKey = Normalize(release);
+
+            double? speed = null;
+            if (item?["id"] is JsonNode queueNode && state == "downloading" && size > 0)
+            {
+                var queueId = queueNode.GetValue<int>();
+                seen.Add(queueId);
+                var (measured, idle) = Observe(queueId, item!["sizeleft"]?.GetValue<double>() ?? 0, now);
+                speed = measured;
+                if (idle >= StallAfter)
+                {
+                    state = "stalled";
+                    speed = 0;
+                    Stalls[releaseKey] = (queueId, now - idle, progress ?? 0);
+                }
+            }
+
+            // The same release sent more than once, and what is known about the earlier try.
+            var sends = history.Where(r => r["movieId"]?.GetValue<int>() == id && r["eventType"]?.ToString() == "grabbed"
+                && Normalize(r["sourceTitle"]?.ToString()) == releaseKey).ToList();
+            var previous = sends.Count > 1 ? sends[1] : null;
+            JsonNode? previousStall = null;
+            if (sends.Count > 1 && Stalls.TryGetValue(releaseKey, out var stall) && stall.QueueId != (item?["id"]?.GetValue<int>() ?? -1))
+            {
+                previousStall = new JsonObject { ["at"] = stall.When.ToString("o"), ["progress"] = stall.Progress };
+            }
+
+            // A failure Radarr gave no reason for: how soon after being sent it failed is the only clue left.
+            double? failedAfter = null;
+            if (failure is not null && When(failure) is DateTimeOffset failedAt)
+            {
+                var sent = history.Where(r => r["movieId"]?.GetValue<int>() == id && r["eventType"]?.ToString() == "grabbed"
+                    && Normalize(r["sourceTitle"]?.ToString()) == Normalize(failure["sourceTitle"]?.ToString())
+                    && When(r) is DateTimeOffset at && at <= failedAt).FirstOrDefault();
+                if (When(sent) is DateTimeOffset sentAt)
+                {
+                    failedAfter = Math.Max(0, (failedAt - sentAt).TotalSeconds);
+                }
+            }
             result.Add(new JsonObject
             {
                 ["movieId"] = id,
@@ -214,11 +257,19 @@ public class ReleasePickerController : ControllerBase
                 ["state"] = state,
                 ["queueId"] = item?["id"]?.DeepClone(),
                 ["grabHistoryId"] = grab?["id"]?.DeepClone(),
-                ["progress"] = size > 0 ? (int)Math.Round(100 * (1 - ((item!["sizeleft"]?.GetValue<double>() ?? 0) / size))) : null,
+                ["progress"] = progress,
                 ["release"] = (item?["title"] ?? latest?["sourceTitle"])?.DeepClone(),
+                ["protocol"] = item?["protocol"]?.DeepClone(),
+                ["clientState"] = item is null ? null : string.Join(" / ", new[] { item["status"]?.ToString(), item["trackedDownloadState"]?.ToString() }.Where(x => !string.IsNullOrEmpty(x))),
+                ["speed"] = speed is double rate ? JsonValue.Create(rate) : null,
+                ["attempt"] = sends.Count > 1 ? JsonValue.Create(sends.Count) : null,
+                ["previousAt"] = previous?["date"]?.DeepClone(),
+                ["previousStall"] = previousStall,
+                ["failedAfter"] = failedAfter is double after ? JsonValue.Create(after) : null,
                 ["client"] = (item?["downloadClient"] ?? Client(failure))?.DeepClone(),
                 ["size"] = item?["size"]?.DeepClone(),
-                ["timeLeft"] = item?["timeleft"]?.DeepClone(),
+                // An estimate without a speed behind it is a guess: only show it while data is really arriving.
+                ["timeLeft"] = state == "downloading" && speed > 0 ? item?["timeleft"]?.DeepClone() : null,
                 ["detail"] = failure?["data"]?["message"]?.DeepClone() ?? item?["errorMessage"]?.DeepClone() ?? (
                     item?["statusMessages"] is JsonArray messages
                         ? string.Join("; ", messages.SelectMany(m => m!["messages"]?.AsArray() ?? new JsonArray()).Select(m => m!.ToString()))
@@ -226,6 +277,7 @@ public class ReleasePickerController : ControllerBase
             });
         }
 
+        Forget(seen);
         return result;
     });
 
@@ -517,6 +569,64 @@ public class ReleasePickerController : ControllerBase
 
     private static JsonNode? Client(JsonNode? record) =>
         record?["data"]?["downloadClientName"] ?? record?["data"]?["downloadClient"];
+
+    // What the plugin saw of each queue job on earlier polls. Radarr does not report speed, so it is worked out from how
+    // fast the remaining size shrinks; a job whose remaining size has not moved for StallAfter is called stalled.
+    private static readonly TimeSpan StallAfter = TimeSpan.FromMinutes(3);
+    private sealed class Track
+    {
+        public double Left;
+        public DateTimeOffset Changed;
+        public DateTimeOffset AnchorTime;
+        public double AnchorLeft;
+        public double? Speed;
+    }
+
+    private static readonly Dictionary<int, Track> Tracks = new();
+    private static readonly ConcurrentDictionary<string, (int QueueId, DateTimeOffset When, int Progress)> Stalls = new();
+
+    /// <summary>Speed in bytes per second (null until two readings are 20 s apart) and how long the job has not moved.</summary>
+    private static (double? Speed, TimeSpan Idle) Observe(int queueId, double left, DateTimeOffset now)
+    {
+        lock (Tracks)
+        {
+            if (!Tracks.TryGetValue(queueId, out var track))
+            {
+                Tracks[queueId] = new Track { Left = left, Changed = now, AnchorTime = now, AnchorLeft = left };
+                return (null, TimeSpan.Zero);
+            }
+
+            if (left != track.Left)
+            {
+                track.Changed = now;
+                track.Left = left;
+            }
+
+            var seconds = (now - track.AnchorTime).TotalSeconds;
+            if (seconds >= 20)
+            {
+                track.Speed = Math.Max(0, track.AnchorLeft - left) / seconds;
+                track.AnchorTime = now;
+                track.AnchorLeft = left;
+            }
+
+            return (track.Speed, now - track.Changed);
+        }
+    }
+
+    private static void Forget(HashSet<int> seen)
+    {
+        lock (Tracks)
+        {
+            foreach (var gone in Tracks.Keys.Where(k => !seen.Contains(k)).ToList())
+            {
+                Tracks.Remove(gone);
+            }
+        }
+    }
+
+    private static DateTimeOffset? When(JsonNode? record) =>
+        DateTimeOffset.TryParse(record?["date"]?.ToString(), out var when) ? when : null;
 
     private static string State(JsonNode? item, bool hasFile)
     {

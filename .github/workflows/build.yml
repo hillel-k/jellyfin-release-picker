@@ -18,13 +18,13 @@ jobs:
       - run: mkdir -p dist && cp out/Jellyfin.Plugin.ReleasePicker.dll out/meta.json dist/
       - uses: actions/upload-artifact@v4
         with:
-          name: ReleasePicker_1.13.0.0
+          name: ReleasePicker_1.14.0.0
           path: dist/
       - name: Start fake Radarr and Jellyfin 12
         run: |
           nohup node test/fake-radarr.js > radarr.log 2>&1 &
-          mkdir -p config/plugins/ReleasePicker_1.13.0.0
-          cp dist/* config/plugins/ReleasePicker_1.13.0.0/
+          mkdir -p config/plugins/ReleasePicker_1.14.0.0
+          cp dist/* config/plugins/ReleasePicker_1.14.0.0/
           docker run -d --name jellyfin --network host -v "$PWD/config:/config" jellyfin/jellyfin:12.4
       - name: End-to-end test
         run: |
@@ -47,23 +47,23 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: ReleasePicker_1.13.0.0
+          name: ReleasePicker_1.14.0.0
           path: plugin
       - name: Publish release with plugin repository manifest
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          zip -j ReleasePicker_1.13.0.0.zip plugin/Jellyfin.Plugin.ReleasePicker.dll plugin/meta.json
-          sum=$(md5sum ReleasePicker_1.13.0.0.zip | cut -d' ' -f1)
+          zip -j ReleasePicker_1.14.0.0.zip plugin/Jellyfin.Plugin.ReleasePicker.dll plugin/meta.json
+          sum=$(md5sum ReleasePicker_1.14.0.0.zip | cut -d' ' -f1)
           jq -n --arg sum "$sum" --arg now "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-            --arg url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME/ReleasePicker_1.13.0.0.zip" \
+            --arg url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME/ReleasePicker_1.14.0.0.zip" \
             '[{guid: "7b0f5c1e-3a52-4d8e-9c6a-2f4b8e1d9a37", name: "Release Picker",
                overview: "Choose which release Radarr downloads",
                description: "Search a movie, add it to Radarr, choose the release and download it. Admins only.",
                owner: "hillel-k", category: "General",
-               versions: [{version: "1.13.0.0", changelog: "Best match rework: size judged in MB per minute around 2 GB for a 2 h film, source and codec, Usenet filter on by default", targetAbi: "12.0.0.0",
+               versions: [{version: "1.14.0.0", changelog: "Stalled downloads are detected and shown with speed and reason, no time left without a speed, attempt history, Another version on stalled rows", targetAbi: "12.0.0.0",
                            sourceUrl: $url, checksum: $sum, timestamp: $now}]}]' > manifest.json
-          gh release create "$GITHUB_REF_NAME" ReleasePicker_1.13.0.0.zip manifest.json \
+          gh release create "$GITHUB_REF_NAME" ReleasePicker_1.14.0.0.zip manifest.json \
             --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --notes "For Jellyfin 12."
 
   verify-install:

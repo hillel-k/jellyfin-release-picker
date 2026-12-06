@@ -21,6 +21,15 @@
     banner: ['rejected by your Radarr profile. Main reasons:', 'refusées par votre profil Radarr. Raisons principales :'],
     seed: ['seeders', 'sources'], days: ['days old', 'jours'], size: ['GB', 'Go'],
     attention: ['Needs attention', 'À vérifier'], progress: ['In progress', 'En cours'], waiting: ['Waiting for a release', 'Version à choisir'], done: ['Downloaded', 'Terminés'],
+    stalled: ['Stalled', 'Bloqué'], byteRate: ['B/s', 'o/s'], mbs: ['MB/s', 'Mo/s'], kbs: ['KB/s', 'Ko/s'], noEta: ['— left', '— restant'], attemptN: ['Attempt', 'Tentative'],
+    attemptSame: ['this release was already sent on', 'cette version a déjà été envoyée le'], prevStall: ['the earlier try stalled at', 'l’essai précédent s’est bloqué à'],
+    stallTorrent: ['Nothing received for at least 3 min (0 B/s). Usually no peers: too few seeders, or your torrent client cannot be reached from outside (open its listening port).',
+      'Rien reçu depuis au moins 3 min (0 o/s). Souvent aucune source : trop peu de sources, ou votre client torrent n’est pas joignable de l’extérieur (ouvrez son port d’écoute).'],
+    stallUsenet: ['Nothing received for at least 3 min (0 B/s). Check SABnzbd and your Usenet provider (account, connections, VPN).',
+      'Rien reçu depuis au moins 3 min (0 o/s). Vérifiez SABnzbd et votre fournisseur Usenet (compte, connexions, VPN).'],
+    clientSays: ['Client state', 'État du client'],
+    failedFast: ['Radarr gave no reason. It failed', 'Radarr n’a donné aucune raison. Échec'], failedFast2: ['s after being sent, which usually means the files are incomplete or removed at the provider.', 's après l’envoi, ce qui signifie souvent que les fichiers sont incomplets ou supprimés chez le fournisseur.'],
+    failedSlow: ['Radarr gave no reason for this failure.', 'Radarr n’a donné aucune raison pour cet échec.'],
     queued: ['Queued', 'En file'], paused: ['Paused', 'En pause'], downloading: ['Downloading', 'Téléchargement'], importing: ['Importing', 'Importation'],
     downloaded: ['Downloaded', 'Téléchargé'], left: ['left', 'restant'], history: ['History', 'Historique'], noHistory: ['No history yet.', 'Aucun historique.'],
     empty: ['Nothing requested yet. Search a movie and choose a release.', 'Aucune demande. Cherchez un film et choisissez une version.'],
@@ -92,6 +101,19 @@
   }
   function gigabytes(bytes) {
     return (bytes / 1073741824).toLocaleString(FR ? 'fr-FR' : 'en-US', { maximumFractionDigits: 2, minimumFractionDigits: 2 }) + ' ' + t('size');
+  }
+  // Radarr writes a time left as d.hh:mm:ss ("2.01:11:29" is 2 days 1 h): show the two largest units.
+  function timeLeft(text) {
+    var m = /^(?:(\d+)\.)?(\d+):(\d+):(\d+)/.exec(String(text));
+    if (!m) return String(text);
+    var d = Number(m[1] || 0), h = Number(m[2]), min = Number(m[3]);
+    if (d) return d + ' d ' + h + ' h';
+    if (h) return h + ' h ' + min + ' min';
+    return Math.max(1, min) + ' min';
+  }
+  function speedText(bytes) {
+    return bytes >= 1048576 ? (bytes / 1048576).toLocaleString(FR ? 'fr-FR' : 'en-US', { maximumFractionDigits: 1 }) + ' ' + t('mbs')
+      : Math.round(bytes / 1024) + ' ' + t('kbs');
   }
   function api(path, body) {
     var options = { url: ApiClient.getUrl('ReleasePicker/' + path), type: body ? 'POST' : 'GET', dataType: 'json' };
@@ -669,7 +691,7 @@
   var view = null;
   var TONES = { attention: 'var(--bad)', progress: 'var(--accent)', waiting: 'var(--warn)', done: 'var(--ok)' };
   var EVENT_TONES = { grabbed: 'var(--accent)', imported: 'var(--ok)', downloadFailed: 'var(--bad)', ignored: 'var(--warn)', deleted: 'var(--warn)' };
-  var GROUPS = [['attention', ['attention', 'downloadFailed', 'lost']], ['progress', ['sent', 'downloading', 'queued', 'paused', 'importing']], ['waiting', ['waiting']], ['done', ['downloaded']]];
+  var GROUPS = [['attention', ['attention', 'stalled', 'downloadFailed', 'lost']], ['progress', ['sent', 'downloading', 'queued', 'paused', 'importing']], ['waiting', ['waiting']], ['done', ['downloaded']]];
 
   function closeView() {
     if (!view) return;
@@ -710,7 +732,7 @@
         status.textContent = movies.length ? '' : t('empty');
         updated.textContent = t('updated') + ' ' + new Date().toLocaleTimeString();
         // Only rebuild when something other than progress changed, so focus and posters stay put.
-        var next = JSON.stringify(movies, function (key, value) { return key === 'progress' || key === 'timeLeft' ? undefined : value; });
+        var next = JSON.stringify(movies, function (key, value) { return key === 'progress' || key === 'timeLeft' || key === 'speed' ? undefined : value; });
         lastMovies = movies;
         if (next !== signature) { signature = next; drawFilms(); }
         else movies.forEach(function (m) { if (live[m.movieId]) live[m.movieId](m); });
@@ -872,8 +894,11 @@
       var bar = typeof movie.progress === 'number' ? el('progress', null, body) : null;
       if (bar) { bar.max = 100; bar.setAttribute('aria-label', movie.title); }
       function progress(m) {
+        // A time left is only worth showing next to a speed; with none, say so instead of counting down.
+        var pace = m.state === 'downloading' ? (m.speed > 0 && m.timeLeft ? ' · ' + speedText(m.speed) + ' · ' + timeLeft(m.timeLeft) + ' ' + t('left') : ' · ' + t('noEta'))
+          : m.state === 'stalled' ? ' · 0 ' + t('byteRate') : '';
         stateLine.textContent = t(m.state === 'sent' ? 'sentState' : m.state) + (typeof m.progress === 'number' ? ' · ' + m.progress + '%' : '')
-          + (m.size ? ' · ' + gigabytes(m.size) : '') + (m.timeLeft ? ' · ' + m.timeLeft + ' ' + t('left') : '');
+          + (m.size ? ' · ' + gigabytes(m.size) : '') + pace;
         if (bar) bar.value = m.progress;
       }
       progress(movie);
@@ -881,7 +906,19 @@
       var detail = movie.detail && movie.client ? movie.client + ': ' + movie.detail : movie.detail;
       var failed = movie.state === 'downloadFailed' || movie.state === 'lost';
       if (failed) el('div', t('stillOpen'), body, 'rr-meta');
+      if (!detail && movie.state === 'downloadFailed') {
+        detail = (movie.client ? movie.client + ': ' : '') + (typeof movie.failedAfter === 'number' && movie.failedAfter < 300
+          ? t('failedFast') + ' ' + Math.round(movie.failedAfter) + t('failedFast2') : t('failedSlow'));
+      }
+      if (movie.state === 'stalled') {
+        detail = t(movie.protocol === 'usenet' ? 'stallUsenet' : 'stallTorrent') + (movie.clientState ? ' ' + t('clientSays') + ': ' + movie.clientState + '.' : '');
+      }
       if (detail) el('div', detail, body, 'rr-error');
+      if (movie.attempt > 1) {
+        var attemptLine = t('attemptN') + ' ' + movie.attempt + ' — ' + t('attemptSame') + ' ' + new Date(movie.previousAt).toLocaleString();
+        if (movie.previousStall) attemptLine += '; ' + t('prevStall') + ' ' + movie.previousStall.progress + '% (' + new Date(movie.previousStall.at).toLocaleTimeString() + ')';
+        el('div', attemptLine + '.', body, 'rr-meta').style.color = 'var(--warn)';
+      }
       if (movie.release) el('div', movie.release, body, 'rr-meta');
       if (movie.monitored) el('div', t('monitored'), body, 'rr-meta').style.color = 'var(--warn)';
       if (events.length) {
@@ -896,6 +933,13 @@
       if (['waiting', 'attention', 'downloadFailed', 'lost', 'downloaded'].indexOf(movie.state) >= 0) {
         button(t(movie.state === 'waiting' ? 'choose' : 'other'), actions, function () { retry(movie); },
           (movie.state === 'waiting' || failed ? 'button-submit ' : '') + 'rr-choose');
+      }
+      if (movie.state === 'stalled') {
+        var swap = button(t('other'), actions, function () {
+          swap.disabled = true;
+          api('Cancel', { QueueId: movie.queueId, Blocklist: true }).then(function () { signature = ''; retry(movie); })
+            .catch(function (e) { swap.disabled = false; actionStatus.textContent = e.message; });
+        }, 'button-submit rr-choose');
       }
       if (movie.queueId) {
         action(t('cancel'), actions, 'Cancel', { QueueId: movie.queueId, Blocklist: false }, 'rr-cancel', true);
@@ -1004,7 +1048,7 @@
     if (Date.now() - checked > 60000) {
       checked = Date.now();
       api('Requests').then(function (movies) {
-        problems = movies.filter(function (m) { return ['attention', 'downloadFailed', 'lost'].indexOf(m.state) >= 0; }).length;
+        problems = movies.filter(function (m) { return ['attention', 'stalled', 'downloadFailed', 'lost'].indexOf(m.state) >= 0; }).length;
       }).catch(function () {});
     }
     document.querySelectorAll('.rp-nav,.rp-legacy-drawer').forEach(function (n) {
