@@ -208,6 +208,8 @@ async function preview(page, ui) {
 
   const browser = await chromium.launch();
   const page = await browser.newPage();
+  // The picker opens on Usenet only; these tests mix both protocols, so start from "all" unless a test saved its own filters.
+  await page.addInitScript(() => { if (!localStorage.getItem('releasePickerFilters')) localStorage.setItem('releasePickerFilters', JSON.stringify({ usenet: false })); });
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));
   try {
