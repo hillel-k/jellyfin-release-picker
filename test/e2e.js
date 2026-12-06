@@ -89,7 +89,7 @@ async function requestsPage(page) {
   // The download client aborts: the request moves to "Needs attention" with a way forward.
   await fetch('http://127.0.0.1:7878/_fail');
   await requests.locator('.rp-refresh').click();
-  await requests.getByText('Needs attention (1)').waitFor();
+  await requests.getByText('1 needs attention').waitFor();
   const item = await requests.locator('.rr-item').innerText();
   for (const text of ['Download failed', 'still open', 'SABnzbd: Aborted, cannot be completed - https://sabnzbd.org/not-complete']) {
     assert(item.includes(text), `failed request should say "${text}": ${item}`);
