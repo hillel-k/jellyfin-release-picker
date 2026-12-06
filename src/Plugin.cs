@@ -2,6 +2,7 @@ using MediaBrowser.Common.Configuration;
 using MediaBrowser.Common.Plugins;
 using MediaBrowser.Model.Plugins;
 using MediaBrowser.Model.Serialization;
+using Microsoft.Extensions.Logging;
 
 namespace Jellyfin.Plugin.ReleasePicker;
 
@@ -15,11 +16,18 @@ public class PluginConfiguration : BasePluginConfiguration
     public int RetentionDays { get; set; } = 3000;
     public int MinSeeders { get; set; } = 5;
     public bool PreferUsenet { get; set; } = true;
+    // When a download fails, send the next best release without waiting for someone to open the picker.
+    public bool AutoRetry { get; set; } = true;
+    public int MaxRetries { get; set; } = 2;
 }
 
 public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
 {
-    public Plugin(IApplicationPaths paths, IXmlSerializer xml) : base(paths, xml) => Instance = this;
+    public Plugin(IApplicationPaths paths, IXmlSerializer xml, ILoggerFactory logs) : base(paths, xml)
+    {
+        Instance = this;
+        _ = new RetryWorker(logs.CreateLogger<RetryWorker>(), Path.Combine(paths.DataPath, "release-picker-retry-cursor.txt"));
+    }
 
     public static Plugin? Instance { get; private set; }
 

@@ -326,17 +326,17 @@ public class ReleasePickerController : ControllerBase
         return found;
     }
 
-    private static async Task<List<JsonNode>> RecentHistory() =>
+    internal static async Task<List<JsonNode>> RecentHistory() =>
         (await Radarr(HttpMethod.Get, "history?page=1&pageSize=1000&sortKey=date&sortDirection=descending"))!["records"]!
             .AsArray().Select(r => r!).OrderByDescending(r => r["date"]?.ToString(), StringComparer.Ordinal).ToList();
 
-    private static string Normalize(string? title) =>
+    internal static string Normalize(string? title) =>
         new((title ?? string.Empty).Where(char.IsLetterOrDigit).Select(char.ToLowerInvariant).ToArray());
 
-    private sealed record Outcomes(HashSet<string> Failed, Dictionary<string, (int Failed, int Total)> Indexers, int Runtime);
+    internal sealed record Outcomes(HashSet<string> Failed, Dictionary<string, (int Failed, int Total)> Indexers, int Runtime);
 
     /// <summary>Failed and blocklisted release names, each indexer's record, and the film's length.</summary>
-    private static async Task<Outcomes> PastOutcomes(int movieId)
+    internal static async Task<Outcomes> PastOutcomes(int movieId)
     {
         var failed = new HashSet<string>(StringComparer.Ordinal);
         var indexers = new Dictionary<string, (int Failed, int Total)>(StringComparer.Ordinal);
@@ -436,7 +436,7 @@ public class ReleasePickerController : ControllerBase
 
     private const string TagLabel = "release-picker";
 
-    private static async Task<int?> TagId() => (await Radarr(HttpMethod.Get, "tag"))!.AsArray()
+    internal static async Task<int?> TagId() => (await Radarr(HttpMethod.Get, "tag"))!.AsArray()
         .FirstOrDefault(t => t!["label"]?.ToString() == TagLabel)?["id"]?.GetValue<int>();
 
     private static async Task<int> CreateTag() =>
@@ -469,7 +469,7 @@ public class ReleasePickerController : ControllerBase
         return result;
     }
 
-    private static async Task<JsonNode?> Radarr(HttpMethod method, string path, JsonNode? body = null)
+    internal static async Task<JsonNode?> Radarr(HttpMethod method, string path, JsonNode? body = null)
     {
         if (!Uri.TryCreate(Config.RadarrUrl.TrimEnd('/') + "/api/v3/" + path, UriKind.Absolute, out var uri)
             || (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps)
@@ -509,5 +509,5 @@ public class ReleasePickerController : ControllerBase
         }
     }
 
-    private sealed class RadarrException(string message) : Exception(message);
+    internal sealed class RadarrException(string message) : Exception(message);
 }

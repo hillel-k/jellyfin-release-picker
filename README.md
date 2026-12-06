@@ -41,3 +41,5 @@ This plugin only controls your own Radarr. It ships no content and no indexers. 
 
 ## License
 [GPL-3.0](LICENSE)
+
+**Automatic retry.** When a download requested through the picker fails, the plugin checks Radarr every minute and sends the next best release by itself (same ranking as Best match, never CAM or disc, nothing over 30 GB, never one that failed before). It waits 90 seconds first so Radarr's own re-download can act, skips movies already downloading, and stops after the number of extra attempts you set (default 2). Turn it off in the settings. Failures from before you installed this version are ignored.
