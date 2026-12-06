@@ -179,6 +179,7 @@
     '.rr-actions{display:flex;flex-direction:column;align-items:stretch;gap:4px;min-width:150px}',
     '.rr-quiet{height:28px;margin:0;padding:0 8px;font:inherit;font-size:12px;color:var(--muted);background:none;border:0;border-radius:6px;cursor:pointer}.rr-quiet:hover{color:var(--text);background:rgba(255,255,255,.07)}.rr-quiet.rr-danger:not(.rr-remove):hover{color:var(--bad)}',
     '.rr-film{grid-template-columns:40px minmax(0,1fr) auto;align-items:start}.rr-film .rp-poster{width:40px}.rr-film .rr-actions{align-self:center}',
+    '.rr-item{border-left:3px solid var(--tone,transparent)}.rr-evgroup{margin-top:10px}.rr-evtitle{font-size:13px;font-weight:600}.rr-evbox{margin-top:8px}.rr-evbox>summary{cursor:pointer;color:var(--muted);font-size:13px}',
     '.rr-event{display:grid;grid-template-columns:118px minmax(0,1fr);column-gap:12px;margin-top:4px;font-size:13px}.rr-event time{color:var(--muted);font-variant-numeric:tabular-nums}',
 
     /* Menu entry */
@@ -301,7 +302,7 @@
     if (opener && opener.isConnected) opener.focus();
   }
 
-  function open(movie, startNow) {
+  function open(movie) {
     close();
     opener = document.activeElement;
     var overlay = dialog = el('div', null, document.body, 'rp-overlay rp-dialog');
@@ -405,12 +406,8 @@
 
     if (cache[movie.tmdbId] && Date.now() - cache[movie.tmdbId].at < 20 * 60000) {
       show();
-    } else if (startNow || pending[movie.tmdbId]) {
-      load();
     } else {
-      if (movie.overview) el('p', movie.overview, scroll, 'rp-intro');
-      // Adding to Radarr changes something, so it waits for an explicit press.
-      button(t('find'), scroll, load, 'button-submit block rp-choose');
+      load();
     }
   }
 
@@ -666,11 +663,7 @@
     actionStatus.setAttribute('role', 'alert');
     radarrWarnings(wrap);
     var groups = el('div', null, wrap);
-    var historyBox = el('details', null, wrap, 'rr-historybox');
-    historyBox.open = true;
-    el('summary', t('history'), historyBox);
-    var history = el('div', null, historyBox, 'rr-history');
-    var loading = false, again = false, ticks = 0, signature = '', historySignature = '', live = {};
+    var loading = false, again = false, ticks = 0, signature = '', historySignature = '', live = {}, lastMovies = null, lastEvents = [];
     var state = view = { node: node };
 
     function load(withHistory) {
@@ -684,45 +677,22 @@
         updated.textContent = t('updated') + ' ' + new Date().toLocaleTimeString();
         // Only rebuild when something other than progress changed, so focus and posters stay put.
         var next = JSON.stringify(movies, function (key, value) { return key === 'progress' || key === 'timeLeft' ? undefined : value; });
-        if (next !== signature) { signature = next; drawGroups(movies); }
+        lastMovies = movies;
+        if (next !== signature) { signature = next; drawFilms(); }
         else movies.forEach(function (m) { if (live[m.movieId]) live[m.movieId](m); });
         if (again) { again = false; load(true); }
       }).catch(function (e) { loading = false; status.textContent = e.message || t('loadError'); });
       if (withHistory) api('History').then(function (events) {
         if (view !== state || JSON.stringify(events) === historySignature) return;
         historySignature = JSON.stringify(events);
-        history.textContent = events.length ? '' : t('noHistory');
-        // One block per film, newest first, so repeated events do not repeat the title and poster.
-        var films = [], byFilm = {};
-        events.forEach(function (event) {
-          var key = event.tmdbId || event.title;
-          if (!byFilm[key]) films.push(byFilm[key] = []);
-          byFilm[key].push(event);
-        });
-        films.forEach(function (list) {
-          var block = el('div', null, history, 'rr-film');
-          poster(list[0].poster, block);
-          var body = el('div', null, block, 'rp-main');
-          el('div', list[0].title, body, 'rr-title');
-          list.forEach(function (event) {
-            var line = el('div', null, body, 'rr-event');
-            el('time', new Date(event.date).toLocaleString(FR ? 'fr-FR' : undefined, { dateStyle: 'short', timeStyle: 'short' }), line);
-            var what = el('div', null, line, 'rp-main');
-            el('span', t(event.event), what, 'ui-dot').style.setProperty('--tone', EVENT_TONES[event.event] || 'var(--muted)');
-            el('div', [event.quality, event.release].filter(Boolean).join(' · '), what, 'rr-meta');
-            if (event.detail) el('div', (event.client ? event.client + ': ' : '') + event.detail, what, 'rr-error');
-          });
-          // Only offer a retry while the failure is still the latest news for that film.
-          if (list[0].event === 'downloadFailed') {
-            button(t('other'), el('div', null, block, 'rr-actions'), function () { retry(list[0]); }, 'rr-retry');
-          }
-        });
-      }).catch(function () { history.textContent = t('loadError'); });
+        lastEvents = events;
+        drawFilms();
+      }).catch(function () {});
     }
     // Search afresh: the cached list still shows the failed release as sent.
     function retry(movie) {
       delete cache[movie.tmdbId];
-      open(movie, true);
+      open(movie);
     }
     // Destructive actions need a second press.
     function action(label, parent, path, body, extra, confirm) {
@@ -751,24 +721,72 @@
           location.hash = match ? '#/details?id=' + match.Id : '#/search?query=' + encodeURIComponent(movie.title);
         }, function () { location.hash = '#/search?query=' + encodeURIComponent(movie.title); });
     }
-    function drawGroups(movies) {
+    var EVENT_ORDER = ['downloadFailed', 'grabbed', 'imported', 'ignored', 'deleted'];
+    // A film's past events, one block per kind (failed, sent, imported), newest first inside each.
+    function eventGroups(parent, list) {
+      var byKind = {};
+      list.forEach(function (event) { (byKind[event.event] = byKind[event.event] || []).push(event); });
+      Object.keys(byKind).sort(function (x, y) {
+        var rx = EVENT_ORDER.indexOf(x), ry = EVENT_ORDER.indexOf(y);
+        return (rx < 0 ? 99 : rx) - (ry < 0 ? 99 : ry);
+      }).forEach(function (kind) {
+        var group = el('div', null, parent, 'rr-evgroup');
+        var title = el('div', t(kind) + (byKind[kind].length > 1 ? ' ×' + byKind[kind].length : ''), group, 'rr-evtitle ui-dot');
+        title.style.setProperty('--tone', EVENT_TONES[kind] || 'var(--muted)');
+        byKind[kind].forEach(function (event) {
+          var line = el('div', null, group, 'rr-event');
+          el('time', new Date(event.date).toLocaleString(FR ? 'fr-FR' : undefined, { dateStyle: 'short', timeStyle: 'short' }), line);
+          var what = el('div', null, line, 'rp-main');
+          el('div', [event.quality, event.release].filter(Boolean).join(' · '), what, 'rr-meta');
+          if (event.detail) el('div', (event.client ? event.client + ': ' : '') + event.detail, what, 'rr-error');
+        });
+      });
+    }
+    // One card per film: where it stands now, then what happened to it, grouped by kind.
+    function drawFilms() {
+      if (!lastMovies) return;
       groups.textContent = '';
       live = {};
       var counts = [];
+      var past = {};
+      lastEvents.forEach(function (event) { (past[event.tmdbId || event.title] = past[event.tmdbId || event.title] || []).push(event); });
+      var ranked = [];
       GROUPS.forEach(function (group) {
-        var members = movies.filter(function (m) { return group[1].indexOf(m.state) >= 0; });
-        if (!members.length) return;
-        counts.push(members.length + ' ' + t(group[0]).toLowerCase());
-        var section = el('section', null, groups, 'rr-section');
-        el('h2', t(group[0]) + ' (' + members.length + ')', section);
-        var list = el('div', null, section, 'rr-list');
-        list.style.setProperty('--tone', TONES[group[0]]);
-        members.forEach(function (movie) { requestRow(list, movie); });
+        var members = lastMovies.filter(function (m) { return group[1].indexOf(m.state) >= 0; });
+        if (members.length) counts.push(members.length + ' ' + t(group[0]).toLowerCase());
+        members.forEach(function (movie) { ranked.push({ movie: movie, tone: TONES[group[0]] }); });
       });
+      if (ranked.length) {
+        var list = el('div', null, groups, 'rr-list');
+        ranked.forEach(function (entry) {
+          var key = entry.movie.tmdbId || entry.movie.title;
+          requestRow(list, entry.movie, past[key] || [], entry.tone);
+          delete past[key];
+        });
+      }
+      // Films that left the list but still have a past.
+      var others = Object.keys(past).map(function (key) { return past[key]; });
+      if (others.length) {
+        var section = el('section', null, groups, 'rr-section');
+        el('h2', t('history'), section);
+        var older = el('div', null, section, 'rr-list');
+        others.forEach(function (events) {
+          var block = el('div', null, older, 'rr-film');
+          poster(events[0].poster, block);
+          var body = el('div', null, block, 'rp-main');
+          el('div', events[0].title, body, 'rr-title');
+          eventGroups(body, events);
+          // Only offer a retry while the failure is still the latest news for that film.
+          if (events[0].event === 'downloadFailed') {
+            button(t('other'), el('div', null, block, 'rr-actions'), function () { retry(events[0]); }, 'rr-retry');
+          }
+        });
+      }
       summary.textContent = counts.join(' · ');
     }
-    function requestRow(parent, movie) {
+    function requestRow(parent, movie, events, tone) {
       var row = el('div', null, parent, 'rr-item');
+      row.style.setProperty('--tone', tone);
       poster(movie.poster, row);
       var body = el('div', null, row, 'rp-main');
       var title = el('div', movie.title + ' ', body, 'rr-title');
@@ -789,6 +807,12 @@
       if (detail) el('div', detail, body, 'rr-error');
       if (movie.release) el('div', movie.release, body, 'rr-meta');
       if (movie.monitored) el('div', t('monitored'), body, 'rr-meta').style.color = 'var(--warn)';
+      if (events.length) {
+        var past = el('details', null, body, 'rr-evbox');
+        past.open = failed;
+        el('summary', t('history') + ' (' + events.length + ')', past);
+        eventGroups(past, events);
+      }
 
       var actions = el('div', null, row, 'rr-actions');
       if (movie.state === 'downloaded') button(t('open'), actions, function () { openInJellyfin(movie); }, 'button-submit');

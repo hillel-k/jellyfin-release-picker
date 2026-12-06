@@ -26,7 +26,7 @@ async function ok(method, path, body) {
 // The release picker on Jellyfin's own search page, reached by typing like a user.
 async function searchPage(page) {
   const html = await (await fetch(base + '/web/')).text();
-  assert(/ReleasePicker\/search\.js\?v=1\.9\.0\.0/.test(html), 'versioned script must be injected into index.html');
+  assert(/ReleasePicker\/search\.js\?v=1\.10\.0\.0/.test(html), 'versioned script must be injected into index.html');
   const script = await fetch(base + '/ReleasePicker/search.js');
   assert.strictEqual(script.headers.get('cache-control'), 'no-cache');
   await page.evaluate(() => { location.hash = '#/search'; });
@@ -82,7 +82,7 @@ async function requestsPage(page) {
   assert.strictEqual(await requests.locator('.rr-choose').count(), 0);
   await requests.getByText('Sent to download client').waitFor();
   await requests.locator('.rr-item img.rp-poster').waitFor();
-  await requests.locator('.rr-history img.rp-poster').waitFor();
+  await requests.locator('.rr-evbox').waitFor();
   const history = await ok('GET', '/ReleasePicker/History');
   assert(!JSON.stringify(history).includes('secret'), 'history must not pass indexer links through');
   // The download client aborts: the request moves to "Needs attention" with a way forward.
@@ -96,8 +96,9 @@ async function requestsPage(page) {
   await requests.locator('.rr-item img.rp-poster').waitFor();
   // Retrying searches straight away and marks the release that already failed.
   assert.strictEqual(await requests.locator('.rr-summary').first().innerText(), '1 needs attention', 'summary counts the one failed request');
-  assert.strictEqual(await requests.locator('.rr-film').count(), 1, 'history grouped by film');
-  await requests.locator('.rr-retry').click();
+  assert.strictEqual(await requests.locator('.rr-item').count(), 1, 'one card per film');
+  assert((await requests.locator('.rr-evgroup').count()) >= 1, 'the film card lists its history grouped by kind');
+  await requests.locator('.rr-choose').click();
   const retry = page.locator('.rp-dialog');
   await retry.locator('.rp-release', { hasText: 'Already failed' }).waitFor();
   assert((await retry.locator('.rp-release').last().innerText()).includes('Already failed'), 'failed release sorts last');
@@ -135,7 +136,6 @@ async function preview(page, ui) {
   await page.screenshot({ path: 'preview/1-search.png' });
   await ui.locator('.rp-choose').first().click();
   const dialog = page.locator('.rp-dialog');
-  await dialog.locator('.rp-choose').click();
   await dialog.getByText('5 / 6 releases').waitFor();
   const sizes = async () => (await dialog.locator('.rp-size').allInnerTexts()).map(t => parseFloat(t));
   assert.deepStrictEqual(await sizes(), [4.2, 6.8, 9.7, 2.5, 18.4], 'best match: French HD, well seeded, compact first; CAM hidden');
@@ -239,7 +239,6 @@ async function preview(page, ui) {
     await ui.locator('.rp-term').press('Enter');
     await ui.locator('.rp-choose').click();
     const dialog = page.locator('.rp-dialog');
-    await dialog.locator('.rp-choose').click();
     await dialog.getByText('2 / 2 releases').waitFor();
     assert.strictEqual(await dialog.locator('img[src="x"]').count(), 0, 'release titles must stay text');
     await dialog.locator('.rp-grab').first().click();
