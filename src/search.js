@@ -258,8 +258,8 @@
     if (r.indexerTotal >= 5 && r.indexerFailed / r.indexerTotal >= 0.4) flag(1, r.indexerFailed + ' / ' + r.indexerTotal + ' ' + t('unreliable'));
     return { level: level, label: level ? t('caution') : t('noIssue'), reasons: reasons };
   }
-  // Lower sorts first. Hard problems come last whatever else is good, then Radarr's own order of
-  // importance: language and quality first, then protocol, then how alive the release looks, then size.
+  // Lower sorts first. Hard problems come last whatever else is good, then the preferred protocol (Usenet
+  // first, torrent only as a fallback), then Radarr's own order of importance: language and quality, then how alive the release looks, then size.
   function bestKey(item) {
     var r = item.release, d = item.info, h = health(r, d);
     var rank = { 1080: 0, 720: 1, 2160: 2 }[d.resolution];
@@ -274,10 +274,10 @@
       d.junk ? 1 : 0,
       d.resolution >= 720 ? 0 : 1,
       h.level >= 2 || (torrent && r.seeders < prefs.minSeeders) ? 1 : 0,
+      protocol,
       -d.french,
       rank === undefined ? 3 : rank,
       h.level,
-      protocol,
       swarm,
       r.size < floor * 1073741824 ? 1 : 0,
       r.size

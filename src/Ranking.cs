@@ -139,10 +139,10 @@ internal static class Ranking
             var floor = info.Resolution switch { 1080 => 1.5, 720 => 0.7, 2160 => 4.0, _ => 0.0 };
             var key = new[]
             {
+                torrent == config.PreferUsenet ? 1 : 0,
                 -(double)info.French,
                 rank,
                 level,
-                torrent == config.PreferUsenet ? 1 : 0,
                 torrent && Num(release["seeders"]) < 20 ? 1 : 0,
                 size < floor * Gigabyte ? 1 : 0,
                 size
