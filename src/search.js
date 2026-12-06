@@ -40,6 +40,13 @@
     thin: ['unusually small for its resolution', 'anormalement petite pour sa résolution'],
     unreliable: ['downloads failed from this indexer', 'téléchargements échoués avec cet indexeur'],
     healthNote: ['Radarr cannot check that a Usenet post is complete. These are warnings from past results and the post itself.', 'Radarr ne peut pas vérifier qu’un envoi Usenet est complet. Ce sont des indices tirés des résultats passés et de l’envoi.'],
+    chkTitle: ['Check setup', 'Vérifier la configuration'], chkRunning: ['Testing your download clients and indexers. This can take a minute…', 'Test des clients de téléchargement et des indexeurs. Cela peut prendre une minute…'],
+    chkClients: ['Download clients', 'Clients de téléchargement'], chkIndexers: ['Indexers', 'Indexeurs'], chkRecent: ['Your downloads, last 30 days', 'Vos téléchargements, 30 derniers jours'],
+    chkWorking: ['Working', 'Fonctionne'], chkDone: ['completed', 'terminés'], chkFailed: ['failed', 'échoués'], chkSpeed: ['typical speed', 'vitesse typique'],
+    chkNone: ['No finished downloads in the last 30 days.', 'Aucun téléchargement terminé ces 30 derniers jours.'],
+    chkLowUsenet: ['Many Usenet downloads fail. Missing articles at a single provider are the usual cause: add a second provider on another backbone, and keep SABnzbd outside the VPN.', 'Beaucoup de téléchargements Usenet échouent. La cause habituelle est un fournisseur unique qui manque d’articles : ajoutez un second fournisseur sur un autre backbone et gardez SABnzbd hors du VPN.'],
+    chkNote: ['Radarr can test that SABnzbd and your indexers answer, but not your Usenet provider. The success rate is the best sign of its health. Speed is measured from grab to import, so it includes queue time and unpacking.', 'Radarr peut tester que SABnzbd et vos indexeurs répondent, mais pas votre fournisseur Usenet. Le taux de réussite est le meilleur indice de sa santé. La vitesse est mesurée de l’envoi à l’import, donc elle inclut l’attente et la décompression.'],
+    usenet: ['Usenet', 'Usenet'], torrent: ['Torrent', 'Torrent'],
     expired: ['This list may have expired. Search again.', 'Cette liste a peut-être expiré. Relancez la recherche.'],
     unsure: ['Radarr did not answer in time. Check Requests before retrying.', 'Radarr n’a pas répondu à temps. Vérifiez Demandes avant de réessayer.'],
     next: ['Choose another release', 'Choisir une autre version'], view: ['View in Requests', 'Voir dans Demandes'],
@@ -179,6 +186,7 @@
     '.rr-actions{display:flex;flex-direction:column;align-items:stretch;gap:4px;min-width:150px}',
     '.rr-quiet{height:28px;margin:0;padding:0 8px;font:inherit;font-size:12px;color:var(--muted);background:none;border:0;border-radius:6px;cursor:pointer}.rr-quiet:hover{color:var(--text);background:rgba(255,255,255,.07)}.rr-quiet.rr-danger:not(.rr-remove):hover{color:var(--bad)}',
     '.rr-film{grid-template-columns:40px minmax(0,1fr) auto;align-items:start}.rr-film .rp-poster{width:40px}.rr-film .rr-actions{align-self:center}',
+    '.rr-check:not(:empty){margin-top:16px;padding:12px 16px;border:1px solid var(--line);border-radius:8px;background:var(--surface)}.rr-check h3{margin:12px 0 4px;font-size:13px;font-weight:600;color:var(--muted)}.rr-check h3:first-child{margin-top:0}.rr-checkrow{display:flex;flex-wrap:wrap;gap:4px 12px;padding:2px 0}.rr-checknote{margin-top:12px}',
     '.rr-item{border-left:3px solid var(--tone,transparent)}.rr-evgroup{margin-top:10px}.rr-evtitle{font-size:13px;font-weight:600}.rr-evbox{margin-top:8px}.rr-evbox>summary{cursor:pointer;color:var(--muted);font-size:13px}',
     '.rr-event{display:grid;grid-template-columns:118px minmax(0,1fr);column-gap:12px;margin-top:4px;font-size:13px}.rr-event time{color:var(--muted);font-variant-numeric:tabular-nums}',
 
@@ -655,6 +663,7 @@
     var head = el('div', null, wrap, 'rr-top');
     el('h1', t('requests'), head);
     var updated = el('span', '', head, 'rr-meta');
+    button(t('chkTitle'), head, function () { runCheck(); }, 'rp-check', 'network_check');
     button(t('refresh'), head, function () { load(true); }, 'rp-refresh', 'refresh');
     var summary = el('div', null, wrap, 'rr-summary');
     var status = el('div', '', wrap, 'rr-summary rr-status');
@@ -662,6 +671,7 @@
     var actionStatus = el('div', '', wrap, 'rr-action');
     actionStatus.setAttribute('role', 'alert');
     radarrWarnings(wrap);
+    var checkBox = el('div', null, wrap, 'rr-check');
     var groups = el('div', null, wrap);
     var loading = false, again = false, ticks = 0, signature = '', historySignature = '', live = {}, lastMovies = null, lastEvents = [];
     var state = view = { node: node };
@@ -720,6 +730,49 @@
           var match = (result.Items || []).filter(function (i) { return i.ProviderIds && String(i.ProviderIds.Tmdb) === String(movie.tmdbId); })[0];
           location.hash = match ? '#/details?id=' + match.Id : '#/search?query=' + encodeURIComponent(movie.title);
         }, function () { location.hash = '#/search?query=' + encodeURIComponent(movie.title); });
+    }
+    // Do the download clients and indexers answer, and how did recent downloads go? A second press hides it.
+    function runCheck() {
+      if (checkBox.firstChild && !checkBox.classList.contains('rr-busy')) { checkBox.textContent = ''; return; }
+      checkBox.textContent = '';
+      checkBox.classList.add('rr-busy');
+      el('div', t('chkRunning'), checkBox, 'rr-meta');
+      api('Check').then(function (r) {
+        checkBox.classList.remove('rr-busy');
+        checkBox.textContent = '';
+        function row(parent, ok, name, note) {
+          var line = el('div', null, parent, 'rr-checkrow');
+          el('span', name, line, 'ui-dot').style.setProperty('--tone', ok ? 'var(--ok)' : 'var(--bad)');
+          if (note) el('span', note, line, ok ? 'rr-meta' : 'rr-error');
+        }
+        function block(title, rows) {
+          if (!rows.length) return;
+          el('h3', title, checkBox);
+          rows.forEach(function (x) { row(checkBox, x[0], x[1], x[2]); });
+        }
+        function tested(list) {
+          return (list || []).map(function (x) { return [x.ok, x.name + (x.protocol ? ' (' + t(x.protocol) + ')' : ''), x.ok ? t('chkWorking') : x.message || t('failed')]; });
+        }
+        block(t('chkClients'), tested(r.clients));
+        block(t('chkIndexers'), tested(r.indexers));
+        var recent = [], low = false;
+        ['usenet', 'torrent'].forEach(function (kind) {
+          var s = r.stats && r.stats[kind];
+          if (!s || !(s.completed + s.failed)) return;
+          var rate = Math.round(100 * s.completed / (s.completed + s.failed));
+          if (kind === 'usenet' && rate < 80 && s.completed + s.failed >= 3) low = true;
+          recent.push([rate >= 80, t(kind) + ' : ' + s.completed + ' ' + t('chkDone') + ', ' + s.failed + ' ' + t('chkFailed') + ' (' + rate + ' %)',
+            typeof s.speed === 'number' ? t('chkSpeed') + ' ' + s.speed.toLocaleString(FR ? 'fr-FR' : 'en-US') + ' MB/s' : '']);
+        });
+        if (recent.length) block(t('chkRecent'), recent);
+        else el('div', t('chkNone'), checkBox, 'rr-meta');
+        (r.errors || []).forEach(function (message) { el('div', message, checkBox, 'rr-error'); });
+        if (low) el('div', t('chkLowUsenet'), checkBox, 'rr-error');
+        el('div', t('chkNote'), checkBox, 'rr-meta rr-checknote');
+      }).catch(function (e) {
+        checkBox.classList.remove('rr-busy');
+        checkBox.textContent = e.message || t('loadError');
+      });
     }
     var EVENT_ORDER = ['downloadFailed', 'grabbed', 'imported', 'ignored', 'deleted'];
     // A film's past events, one block per kind (failed, sent, imported), newest first inside each.

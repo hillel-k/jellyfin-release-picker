@@ -26,7 +26,7 @@ async function ok(method, path, body) {
 // The release picker on Jellyfin's own search page, reached by typing like a user.
 async function searchPage(page) {
   const html = await (await fetch(base + '/web/')).text();
-  assert(/ReleasePicker\/search\.js\?v=1\.10\.0\.0/.test(html), 'versioned script must be injected into index.html');
+  assert(/ReleasePicker\/search\.js\?v=1\.11\.0\.0/.test(html), 'versioned script must be injected into index.html');
   const script = await fetch(base + '/ReleasePicker/search.js');
   assert.strictEqual(script.headers.get('cache-control'), 'no-cache');
   await page.evaluate(() => { location.hash = '#/search'; });
@@ -86,6 +86,14 @@ async function requestsPage(page) {
   await requests.locator('.rr-evbox').waitFor();
   const history = await ok('GET', '/ReleasePicker/History');
   assert(!JSON.stringify(history).includes('secret'), 'history must not pass indexer links through');
+  const check = await ok('GET', '/ReleasePicker/Check');
+  assert.strictEqual(check.clients[0].ok, true, 'the working download client is reported working');
+  assert.strictEqual(check.indexers[0].ok, false, 'the failing indexer is reported failing');
+  assert(check.indexers[0].message.includes('Unable to connect'), 'the failure reason is passed on');
+  assert(!JSON.stringify(check).includes('secret'), 'the check must not pass indexer links through');
+  await requests.locator('.rp-check').click();
+  await requests.getByText('Unable to connect to indexer').waitFor();
+  await requests.locator('.rp-check').click();
   // The download client aborts: the request moves to "Needs attention" with a way forward.
   await fetch('http://127.0.0.1:7878/_fail');
   await requests.locator('.rp-refresh').click();

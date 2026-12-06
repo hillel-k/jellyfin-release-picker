@@ -55,6 +55,10 @@ http.createServer((req, res) => {
     if (route === 'POST tag') { tags.push({ id: 7, label: JSON.parse(body).label }); return send(201, tags[0]); }
     if (route === 'PUT movie/editor') return send(202, []);
     if (route === 'GET queue/details') return send(200, queue);
+    if (route === 'GET downloadclient') return send(200, [{ id: 1, name: 'SABnzbd', protocol: 'usenet' }]);
+    if (route === 'POST downloadclient/testall') return send(200, [{ id: 1, isValid: true, validationFailures: [] }]);
+    if (route === 'GET indexer') return send(200, [{ id: 1, name: 'Fake', protocol: 'usenet' }]);
+    if (route === 'POST indexer/testall') return send(200, [{ id: 1, isValid: false, validationFailures: [{ errorMessage: 'Unable to connect to indexer' }] }]);
     send(404, { message: 'Unknown route' });
   });
 }).listen(7878);

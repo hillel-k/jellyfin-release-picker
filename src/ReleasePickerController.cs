@@ -371,6 +371,119 @@ public class ReleasePickerController : ControllerBase
         return new Outcomes(failed, indexers, runtime);
     }
 
+    /// <summary>
+    /// Does everything respond, and how have recent downloads gone? Radarr tests each download client and indexer;
+    /// the last 30 days of history give a success rate and an effective speed per protocol. Radarr cannot test
+    /// the Usenet provider itself: a low success rate is the sign of problems there.
+    /// </summary>
+    [HttpGet("Check")]
+    public Task<ActionResult> Check() => Run(async () =>
+    {
+        var errors = new JsonArray();
+        var result = new JsonObject { ["errors"] = errors };
+        var protocols = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var kind in new[] { "downloadclient", "indexer" })
+        {
+            var items = new JsonArray();
+            try
+            {
+                var known = (await Radarr(HttpMethod.Get, kind))!.AsArray();
+                if (kind == "indexer")
+                {
+                    foreach (var indexer in known)
+                    {
+                        protocols[Ranking.Text(indexer?["name"])] = Ranking.Text(indexer?["protocol"]);
+                    }
+                }
+
+                var tests = await Radarr(HttpMethod.Post, kind + "/testall") as JsonArray ?? new JsonArray();
+                foreach (var test in tests)
+                {
+                    var id = (int)Ranking.Num(test?["id"]);
+                    var item = known.FirstOrDefault(k => (int)Ranking.Num(k?["id"]) == id);
+                    items.Add(new JsonObject
+                    {
+                        ["name"] = Ranking.Text(item?["name"]),
+                        ["protocol"] = Ranking.Text(item?["protocol"]),
+                        ["ok"] = test?["isValid"] is JsonValue valid && valid.TryGetValue<bool>(out var yes) && yes,
+                        ["message"] = (test?["validationFailures"] as JsonArray)?.FirstOrDefault()?["errorMessage"]?.ToString() ?? string.Empty
+                    });
+                }
+            }
+            catch (RadarrException e)
+            {
+                errors.Add(kind + ": " + e.Message);
+            }
+
+            result[kind == "indexer" ? "indexers" : "clients"] = items;
+        }
+
+        result["stats"] = await RecentStats(protocols);
+        return result;
+    });
+
+    private static async Task<JsonObject> RecentStats(Dictionary<string, string> protocols)
+    {
+        var stats = new JsonObject();
+        try
+        {
+            var history = await RecentHistory();
+            var cutoff = DateTimeOffset.UtcNow.AddDays(-30);
+            DateTimeOffset? When(JsonNode record) =>
+                DateTimeOffset.TryParse(Ranking.Text(record["date"]), out var date) ? date : null;
+            var imported = history.Where(r => Ranking.Text(r["eventType"]) == "downloadFolderImported")
+                .Where(r => !string.IsNullOrEmpty(Ranking.Text(r["downloadId"])))
+                .GroupBy(r => Ranking.Text(r["downloadId"])).ToDictionary(g => g.Key, g => g.First());
+            var failed = history.Where(r => Ranking.Text(r["eventType"]) == "downloadFailed")
+                .Select(r => Ranking.Text(r["downloadId"])).ToHashSet();
+            var counts = new Dictionary<string, (int Done, int Failed, List<double> Speeds)>();
+            foreach (var grab in history.Where(r => Ranking.Text(r["eventType"]) == "grabbed"))
+            {
+                var started = When(grab);
+                var id = Ranking.Text(grab["downloadId"]);
+                if (started is null || started < cutoff || id.Length == 0
+                    || !protocols.TryGetValue(Ranking.Text(grab["data"]?["indexer"]), out var protocol) || protocol.Length == 0)
+                {
+                    continue;
+                }
+
+                var (done, bad, speeds) = counts.TryGetValue(protocol, out var known) ? known : (0, 0, new List<double>());
+                if (imported.TryGetValue(id, out var finish))
+                {
+                    done++;
+                    var seconds = ((When(finish) ?? started) - started).Value.TotalSeconds;
+                    var size = Ranking.Num(grab["data"]?["size"]);
+                    if (size > 0 && seconds > 5)
+                    {
+                        speeds.Add(size / seconds / 1e6);
+                    }
+                }
+                else if (failed.Contains(id))
+                {
+                    bad++;
+                }
+
+                counts[protocol] = (done, bad, speeds);
+            }
+
+            foreach (var (protocol, (done, bad, speeds)) in counts)
+            {
+                speeds.Sort();
+                stats[protocol] = new JsonObject
+                {
+                    ["completed"] = done,
+                    ["failed"] = bad,
+                    ["speed"] = speeds.Count > 0 ? Math.Round(speeds[speeds.Count / 2], 1) : null
+                };
+            }
+        }
+        catch (Exception e) when (e is RadarrException or HttpRequestException or TaskCanceledException or JsonException or InvalidOperationException)
+        {
+        }
+
+        return stats;
+    }
+
     /// <summary>Radarr's own warnings, such as indexers or the download client being unavailable.</summary>
     [HttpGet("Health")]
     public Task<ActionResult> Health() => Run(() => Radarr(HttpMethod.Get, "health"));
