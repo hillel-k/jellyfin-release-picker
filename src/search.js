@@ -431,7 +431,7 @@
   }
 
   function releaseList(controls, scroll, status, items, reload, watch) {
-    var defaults = { fr: false, multi: false, r1080: false, r720: false, r2160: false, hideJunk: true, accepted: false, max: 0, sort: 'best' };
+    var defaults = { fr: false, multi: false, r1080: false, r720: false, r2160: false, usenet: false, torrent: false, hideJunk: true, accepted: false, max: 0, sort: 'best' };
     var f = Object.assign({}, defaults, stored('releasePickerFilters', {}));
     var text = '', shown = 25;
     var bar = el('div', null, controls, 'rp-bar');
@@ -445,6 +445,8 @@
       ['r1080', '1080p', function (i) { return i.info.resolution === 1080; }],
       ['r720', '720p', function (i) { return i.info.resolution === 720; }],
       ['r2160', '4K', function (i) { return i.info.resolution === 2160; }],
+      ['usenet', 'Usenet', function (i) { return i.release.protocol === 'usenet'; }],
+      ['torrent', 'Torrent', function (i) { return i.release.protocol === 'torrent'; }],
       ['hideJunk', t('hideJunk')],
       ['accepted', t('accepted')]
     ];
@@ -496,6 +498,7 @@
       return items.filter(function (i) {
         return (!f.fr || i.info.french === 2) && (!f.multi || i.info.multi)
           && (!resolutions.length || resolutions.indexOf(i.info.resolution) >= 0)
+          && (!(f.usenet || f.torrent) || (f.usenet && i.release.protocol === 'usenet') || (f.torrent && i.release.protocol === 'torrent'))
           && (!f.hideJunk || !i.info.junk) && (!f.accepted || !i.release.rejected)
           && (!f.max || i.release.size <= f.max * 1073741824)
           && (!text || i.release.title.toLowerCase().indexOf(text) >= 0);
