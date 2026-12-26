@@ -143,7 +143,10 @@
     var img = el('img', null, parent, 'rp-poster');
     img.alt = '';
     img.loading = 'lazy';
-    img.onerror = function () { img.remove(); };
+    img.onerror = function () {
+      if (img.parentNode) img.parentNode.replaceChild(icon('movie'), img);
+      else img.remove();
+    };
     img.src = src;
     return img;
   }
@@ -1101,7 +1104,10 @@
 
   // The settings page reuses the picker.
   window.ReleasePickerOpen = open;
-  // The router changes the address without reliable events, so watch it.
-  setInterval(function () { isAdmin().then(tick); }, 400);
+  // The router changes the address without reliable events, so watch it when the tab is visible.
+  function poll() { if (!document.hidden) isAdmin().then(tick); }
+  setInterval(poll, 400);
+  window.addEventListener('hashchange', poll);
+  document.addEventListener('visibilitychange', poll);
   document.addEventListener('keydown', function (event) { if (event.key === 'Escape') close(); });
 })();

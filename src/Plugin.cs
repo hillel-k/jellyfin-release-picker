@@ -2,7 +2,6 @@ using MediaBrowser.Common.Configuration;
 using MediaBrowser.Common.Plugins;
 using MediaBrowser.Model.Plugins;
 using MediaBrowser.Model.Serialization;
-using Microsoft.Extensions.Logging;
 
 namespace Jellyfin.Plugin.ReleasePicker;
 
@@ -25,10 +24,9 @@ public class PluginConfiguration : BasePluginConfiguration
 
 public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
 {
-    public Plugin(IApplicationPaths paths, IXmlSerializer xml, ILoggerFactory logs) : base(paths, xml)
+    public Plugin(IApplicationPaths paths, IXmlSerializer xml) : base(paths, xml)
     {
         Instance = this;
-        _ = new RetryWorker(logs.CreateLogger<RetryWorker>(), Path.Combine(paths.DataPath, "release-picker-retry-cursor.txt"));
     }
 
     public static Plugin? Instance { get; private set; }

@@ -70,7 +70,10 @@ public class ReleasePickerController : ControllerBase
     }
 
     [HttpPost("Movies")]
-    public Task<ActionResult> Add([FromBody] AddRequest request) => Run(async () =>
+    public Task<ActionResult> Add([FromBody] AddRequest request) =>
+        request.TmdbId <= 0
+            ? Task.FromResult<ActionResult>(BadRequest(new { error = "Invalid TMDB id." }))
+            : Run(async () =>
     {
         var existing = (await Radarr(HttpMethod.Get, $"movie?tmdbId={request.TmdbId}"))?.AsArray();
         if (existing is { Count: > 0 })
@@ -134,7 +137,10 @@ public class ReleasePickerController : ControllerBase
 
     /// <summary>Takes a movie off the Requests list. Removes only the tag: no files, no movie.</summary>
     [HttpPost("Dismiss")]
-    public Task<ActionResult> Dismiss([FromBody] DismissRequest request) => Run(async () =>
+    public Task<ActionResult> Dismiss([FromBody] DismissRequest request) =>
+        request.MovieId <= 0
+            ? Task.FromResult<ActionResult>(BadRequest(new { error = "Invalid movie id." }))
+            : Run(async () =>
     {
         if (await TagId() is int tag)
         {
@@ -219,16 +225,21 @@ public class ReleasePickerController : ControllerBase
                 {
                     state = "stalled";
                     speed = 0;
-                    Stalls[releaseKey] = (queueId, now - idle, progress ?? 0);
+                    if (!string.IsNullOrEmpty(releaseKey))
+                    {
+                        Stalls[releaseKey] = (queueId, now - idle, progress ?? 0);
+                    }
                 }
             }
 
             // The same release sent more than once, and what is known about the earlier try.
-            var sends = history.Where(r => r["movieId"]?.GetValue<int>() == id && r["eventType"]?.ToString() == "grabbed"
-                && Normalize(r["sourceTitle"]?.ToString()) == releaseKey).ToList();
+            var sends = string.IsNullOrEmpty(releaseKey)
+                ? []
+                : history.Where(r => r["movieId"]?.GetValue<int>() == id && r["eventType"]?.ToString() == "grabbed"
+                    && Normalize(r["sourceTitle"]?.ToString()) == releaseKey).ToList();
             var previous = sends.Count > 1 ? sends[1] : null;
             JsonNode? previousStall = null;
-            if (sends.Count > 1 && Stalls.TryGetValue(releaseKey, out var stall) && stall.QueueId != (item?["id"]?.GetValue<int>() ?? -1))
+            if (sends.Count > 1 && !string.IsNullOrEmpty(releaseKey) && Stalls.TryGetValue(releaseKey, out var stall) && stall.QueueId != (item?["id"]?.GetValue<int>() ?? -1))
             {
                 previousStall = new JsonObject { ["at"] = stall.When.ToString("o"), ["progress"] = stall.Progress };
             }
@@ -244,6 +255,13 @@ public class ReleasePickerController : ControllerBase
                 {
                     failedAfter = Math.Max(0, (failedAt - sentAt).TotalSeconds);
                 }
+            }
+            var statusMessage = item?["statusMessages"] is JsonArray messages
+                ? string.Join("; ", messages.SelectMany(m => m!["messages"]?.AsArray() ?? new JsonArray()).Select(m => m!.ToString()))
+                : null;
+            if (string.IsNullOrWhiteSpace(statusMessage))
+            {
+                statusMessage = null;
             }
             result.Add(new JsonObject
             {
@@ -271,10 +289,7 @@ public class ReleasePickerController : ControllerBase
                 ["size"] = item?["size"]?.DeepClone(),
                 // An estimate without a speed behind it is a guess: only show it while data is really arriving.
                 ["timeLeft"] = state == "downloading" && speed > 0 ? item?["timeleft"]?.DeepClone() : null,
-                ["detail"] = failure?["data"]?["message"]?.DeepClone() ?? item?["errorMessage"]?.DeepClone() ?? (
-                    item?["statusMessages"] is JsonArray messages
-                        ? string.Join("; ", messages.SelectMany(m => m!["messages"]?.AsArray() ?? new JsonArray()).Select(m => m!.ToString()))
-                        : null)
+                ["detail"] = failure?["data"]?["message"]?.DeepClone() ?? item?["errorMessage"]?.DeepClone() ?? (statusMessage is not null ? JsonValue.Create(statusMessage) : null)
             });
         }
 
@@ -542,7 +557,10 @@ public class ReleasePickerController : ControllerBase
     public Task<ActionResult> Health() => Run(() => Radarr(HttpMethod.Get, "health"));
 
     [HttpPost("Cancel")]
-    public Task<ActionResult> Cancel([FromBody] CancelRequest request) => Run(async () =>
+    public Task<ActionResult> Cancel([FromBody] CancelRequest request) =>
+        request.QueueId <= 0
+            ? Task.FromResult<ActionResult>(BadRequest(new { error = "Invalid queue id." }))
+            : Run(async () =>
     {
         var blocklist = request.Blocklist ? "true" : "false";
         await Radarr(HttpMethod.Delete, $"queue/{request.QueueId}?removeFromClient=true&blocklist={blocklist}&skipRedownload=true");
@@ -551,14 +569,20 @@ public class ReleasePickerController : ControllerBase
 
     /// <summary>"This file is bad": Radarr blocklists the release it came from.</summary>
     [HttpPost("MarkFailed")]
-    public Task<ActionResult> MarkFailed([FromBody] MarkFailedRequest request) => Run(async () =>
+    public Task<ActionResult> MarkFailed([FromBody] MarkFailedRequest request) =>
+        request.HistoryId <= 0
+            ? Task.FromResult<ActionResult>(BadRequest(new { error = "Invalid history id." }))
+            : Run(async () =>
     {
         await Radarr(HttpMethod.Post, $"history/failed/{request.HistoryId}");
         return new JsonObject { ["ok"] = true };
     });
 
     [HttpPost("Unmonitor")]
-    public Task<ActionResult> Unmonitor([FromBody] DismissRequest request) => Run(async () =>
+    public Task<ActionResult> Unmonitor([FromBody] DismissRequest request) =>
+        request.MovieId <= 0
+            ? Task.FromResult<ActionResult>(BadRequest(new { error = "Invalid movie id." }))
+            : Run(async () =>
     {
         await Radarr(HttpMethod.Put, "movie/editor", new JsonObject
         {

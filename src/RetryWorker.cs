@@ -1,5 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using MediaBrowser.Common.Configuration;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 
 namespace Jellyfin.Plugin.ReleasePicker;
@@ -8,30 +10,33 @@ namespace Jellyfin.Plugin.ReleasePicker;
 /// Watches Radarr for downloads that failed and sends the next best release, so a dead Usenet post
 /// does not wait for someone to open the picker. Only movies requested through this plugin, a few tries each.
 /// </summary>
-internal sealed class RetryWorker
+internal sealed class RetryWorker : BackgroundService
 {
     // Radarr may start its own re-download after a failure; give it a moment before taking over.
     private static readonly TimeSpan Grace = TimeSpan.FromSeconds(90);
 
-    private readonly ILogger _log;
+    private readonly ILogger<RetryWorker> _log;
     private readonly string _cursorFile;
     private readonly Dictionary<int, int> _attempts = new();
 
-    public RetryWorker(ILogger log, string cursorFile)
+    public RetryWorker(ILogger<RetryWorker> log, IApplicationPaths paths)
     {
         _log = log;
-        _cursorFile = cursorFile;
-        _ = Task.Run(Loop);
+        _cursorFile = Path.Combine(paths.DataPath, "release-picker-retry-cursor.txt");
     }
 
-    private async Task Loop()
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        await Task.Delay(TimeSpan.FromSeconds(30));
-        while (true)
+        await Task.Delay(TimeSpan.FromSeconds(30), stoppingToken);
+        while (!stoppingToken.IsCancellationRequested)
         {
             try
             {
                 await Tick();
+            }
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+            {
+                break;
             }
             catch (Exception e) when (e is ReleasePickerController.RadarrException or HttpRequestException or TaskCanceledException or JsonException or InvalidOperationException or IOException)
             {
@@ -43,7 +48,7 @@ internal sealed class RetryWorker
                 _log.LogWarning(e, "Automatic retry hit an unexpected error");
             }
 
-            await Task.Delay(TimeSpan.FromSeconds(60));
+            await Task.Delay(TimeSpan.FromSeconds(60), stoppingToken);
         }
     }
 
@@ -51,8 +56,8 @@ internal sealed class RetryWorker
 
     private async Task Tick()
     {
-        var config = Plugin.Instance!.Configuration;
-        if (!config.AutoRetry || string.IsNullOrWhiteSpace(config.RadarrUrl) || string.IsNullOrWhiteSpace(config.ApiKey))
+        if (Plugin.Instance?.Configuration is not { } config
+            || !config.AutoRetry || string.IsNullOrWhiteSpace(config.RadarrUrl) || string.IsNullOrWhiteSpace(config.ApiKey))
         {
             return;
         }
@@ -76,7 +81,13 @@ internal sealed class RetryWorker
             .OrderBy(Id);
         foreach (var failure in failures)
         {
-            if (!DateTimeOffset.TryParse(Ranking.Text(failure["date"]), out var when) || DateTimeOffset.UtcNow - when < Grace)
+            if (!DateTimeOffset.TryParse(Ranking.Text(failure["date"]), out var when))
+            {
+                File.WriteAllText(_cursorFile, Id(failure).ToString());
+                continue;
+            }
+
+            if (DateTimeOffset.UtcNow - when < Grace)
             {
                 break;
             }

@@ -10,8 +10,11 @@ namespace Jellyfin.Plugin.ReleasePicker;
 
 public class ServiceRegistrator : IPluginServiceRegistrator
 {
-    public void RegisterServices(IServiceCollection serviceCollection, IServerApplicationHost applicationHost) =>
+    public void RegisterServices(IServiceCollection serviceCollection, IServerApplicationHost applicationHost)
+    {
         serviceCollection.AddSingleton<IStartupFilter, SearchScriptInjector>();
+        serviceCollection.AddHostedService<RetryWorker>();
+    }
 }
 
 /// <summary>
