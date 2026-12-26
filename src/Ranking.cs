@@ -60,7 +60,14 @@ internal static class Ranking
     /// </summary>
     internal static (int Band, double Distance, double Ratio, double PerMinute, double Floor) Fit(JsonNode release, Info info, int runtime)
     {
-        var perMinute = Num(release["size"]) / 1048576.0 / (runtime > 0 ? runtime : 115);
+        var isFull = release["fullSeason"] is JsonValue fs && fs.TryGetValue<bool>(out var full) && full;
+        var epCount = release["episodeNumbers"] is JsonArray eps ? eps.Count : 0;
+        var episodes = isFull
+            ? (Num(release["seasonEpisodeCount"]) is > 0 and var sec ? (int)sec : 10)
+            : (epCount > 0 ? epCount : 1);
+        var isSeries = release["fullSeason"] is not null || epCount > 0;
+        var baseRuntime = runtime > 0 ? runtime : (isSeries ? 45 : 115);
+        var perMinute = Num(release["size"]) / 1048576.0 / (baseRuntime * episodes);
         var (low, high, floor) = info.Resolution switch
         {
             1080 => info.Efficient ? (12.5, 24.0, 8.0) : (14.0, 28.0, 11.0),
@@ -137,6 +144,41 @@ internal static class Ranking
         return level;
     }
 
+    internal static double[] Key(JsonNode release, Info info, int level, ReleasePickerController.Outcomes past, PluginConfiguration config)
+    {
+        var rejected = release["rejected"] is JsonValue rej && rej.TryGetValue<bool>(out var r) && r;
+        var failedBefore = past.Failed.Contains(ReleasePickerController.Normalize(Text(release["title"])));
+        var fit = Fit(release, info, past.Runtime);
+        var torrent = Text(release["protocol"]) == "torrent";
+        var seeders = Num(release["seeders"]);
+        var age = Num(release["age"]);
+        var stale = torrent || !config.PreferFresh ? 0 : age <= 14 ? 0 : age <= 90 ? 1 : age <= 365 ? 2 : age <= 1000 ? 3 : 4;
+        var isFull = release["fullSeason"] is JsonValue fs && fs.TryGetValue<bool>(out var full) && full;
+        var isSeries = release["fullSeason"] is not null || (release["episodeNumbers"] is JsonArray eps && eps.Count > 0);
+        var notFullSeason = isSeries && !isFull ? 1 : 0;
+        var rank = info.Resolution switch { 1080 => 0, 720 => 1, 2160 => 2, _ => 3 };
+
+        return
+        [
+            failedBefore ? 1 : 0,
+            rejected ? 1 : 0,
+            info.Junk ? 1 : 0,
+            info.Resolution >= 720 ? 0 : 1,
+            level >= 2 || (torrent && seeders < config.MinSeeders) ? 1 : 0,
+            notFullSeason,
+            torrent == config.PreferUsenet ? 1 : 0,
+            -(double)info.French,
+            level,
+            rank,
+            fit.Band,
+            stale,
+            info.Source,
+            torrent && seeders < 20 ? 1 : 0,
+            fit.Distance,
+            Num(release["size"])
+        ];
+    }
+
     /// <summary>
     /// The release the picker's Best match would put first, among those safe to download without asking:
     /// accepted, not failed before, not CAM or disc, HD, alive, under 30 GB. Null when none qualifies.
@@ -157,28 +199,13 @@ internal static class Ranking
             var level = Level(release, info, past, config);
             var fit = Fit(release, info, past.Runtime);
             var torrent = Text(release["protocol"]) == "torrent";
-            var age = Num(release["age"]);
-            var stale = torrent || !config.PreferFresh ? 0 : age <= 14 ? 0 : age <= 90 ? 1 : age <= 365 ? 2 : age <= 1000 ? 3 : 4;
             if (info.Junk || info.Resolution < 720 || level >= 2 || size <= 0 || size > 30 * Gigabyte
                 || fit.Ratio > 3 || (torrent && Num(release["seeders"]) < config.MinSeeders))
             {
                 continue;
             }
 
-            var rank = info.Resolution switch { 1080 => 0, 720 => 1, 2160 => 2, _ => 3 };
-            var key = new[]
-            {
-                torrent == config.PreferUsenet ? 1 : 0,
-                -(double)info.French,
-                rank,
-                level,
-                fit.Band,
-                stale,
-                info.Source,
-                torrent && Num(release["seeders"]) < 20 ? 1 : 0,
-                fit.Distance,
-                size
-            };
+            var key = Key(release, info, level, past, config);
             if (bestKey is null || Compare(key, bestKey) < 0)
             {
                 best = release;
@@ -189,7 +216,7 @@ internal static class Ranking
         return best;
     }
 
-    private static int Compare(double[] a, double[] b)
+    internal static int Compare(double[] a, double[] b)
     {
         for (var i = 0; i < a.Length; i++)
         {

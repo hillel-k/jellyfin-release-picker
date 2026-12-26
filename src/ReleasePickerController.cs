@@ -266,6 +266,15 @@ public class ReleasePickerController : ControllerBase
             slim["indexerFailed"] = record.Failed;
             slim["indexerTotal"] = record.Total;
             slim["runtime"] = health.Runtime;
+
+            var info = Ranking.Describe(slim);
+            var level = Ranking.Level(slim, info, health, Config);
+            var rankKey = new JsonArray();
+            foreach (var v in Ranking.Key(slim, info, level, health, Config))
+            {
+                rankKey.Add(v);
+            }
+            slim["rankKey"] = rankKey;
             result.Add(slim);
         }
 

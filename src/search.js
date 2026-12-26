@@ -332,6 +332,7 @@
   // Lower sorts first. Hard problems come last whatever else is good, then the preferred protocol (Usenet
   // first, torrent only as a fallback), then Radarr's own order of importance: language and quality, then how alive the release looks, then size.
   function bestKey(item) {
+    if (Array.isArray(item.release.rankKey)) return item.release.rankKey;
     var r = item.release, d = item.info, h = health(r, d);
     var rank = { 1080: 0, 720: 1, 2160: 2 }[d.resolution];
     var fit = sizeFit(r, d);
@@ -352,8 +353,8 @@
       notFullSeason,
       protocol,
       -d.french,
-      rank === undefined ? 3 : rank,
       h.level,
+      rank === undefined ? 3 : rank,
       fit.band,
       stale,
       d.sourceRank,
@@ -573,8 +574,8 @@
   }
 
   function releaseList(controls, scroll, status, items, reload, watch, isSeries) {
-    var defaults = { fr: false, multi: false, r1080: false, r720: false, r2160: false, usenet: true, torrent: false, packs: false, hideJunk: true, accepted: false, max: 0, sort: 'best' };
-    var f = Object.assign({}, defaults, stored('releasePickerFilters', {}));
+    var defaults = { fr: false, multi: false, r1080: false, r720: false, r2160: false, usenet: false, torrent: false, packs: false, hideJunk: true, accepted: false, max: 0, sort: 'best' };
+    var f = Object.assign({}, defaults, stored('releasePickerFiltersV2', {}));
     var text = '', shown = 25;
     var bar = el('div', null, controls, 'rp-bar');
     var tools = el('div', null, controls, 'rp-bar');
@@ -582,8 +583,6 @@
     var torrents = items.some(function (i) { return i.release.protocol === 'torrent'; });
     var hasPacks = isSeries && items.some(function (i) { return i.release.fullSeason; });
     if (!isSeries) f.packs = false;
-    // Usenet is the default view, but an empty list would be useless: fall back to everything when there is none.
-    if (f.usenet && !items.some(function (i) { return i.release.protocol === 'usenet'; })) f.usenet = false;
     if (!SORTS[f.sort] || (f.sort === 'seeders' && !torrents)) f.sort = 'best';
     var chips = [
       ['fr', 'FR', function (i) { return i.info.french === 2; }],
@@ -597,7 +596,7 @@
     if (hasPacks) chips.push(['packs', t('packs'), function (i) { return Boolean(i.release.fullSeason); }]);
     chips.push(['hideJunk', t('hideJunk')], ['accepted', t('accepted')]);
     function changed() {
-      try { localStorage.setItem('releasePickerFilters', JSON.stringify(f)); } catch (e) { /* private mode */ }
+      try { localStorage.setItem('releasePickerFiltersV2', JSON.stringify(f)); } catch (e) { /* private mode */ }
       shown = 25;
       draw();
     }
