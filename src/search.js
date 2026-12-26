@@ -847,7 +847,8 @@
       if (item.pending || item.sent) return;
       if (risky && !item.armed) {
         item.armed = true;
-        b.querySelector('.ui-label').textContent = t('confirm');
+        var lbl = b.querySelector('span:not(.material-icons)');
+        if (lbl) lbl.textContent = t('confirm');
         b.title = t('confirm');
         b.classList.add('rp-armed');
         var glyph = b.querySelector('.material-icons');
@@ -859,7 +860,8 @@
       item.error = '';
       if (onGrabStart) onGrabStart();
       b.disabled = true;
-      b.querySelector('.ui-label').textContent = t('sending');
+      var sendLbl = b.querySelector('span:not(.material-icons)');
+      if (sendLbl) sendLbl.textContent = t('sending');
       var g = b.querySelector('.material-icons');
       if (g) g.className = 'material-icons hourglass_empty';
       api(isSeries ? 'SeriesGrab' : 'Grab', { Guid: r.guid, IndexerId: r.indexerId }).then(function () {
