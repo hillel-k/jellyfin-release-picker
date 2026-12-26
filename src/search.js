@@ -13,7 +13,7 @@
     all: ['All', 'Tout'], films: ['Films', 'Films'], series: ['Series', 'Séries'],
     film: ['Film', 'Film'], serie: ['Series', 'Série'],
     seasons: ['seasons', 'saisons'], season: ['Season', 'Saison'], allSeasons: ['All seasons', 'Toutes les saisons'],
-    fullSeason: ['Full season', 'Saison complète'],
+    fullSeason: ['Full season', 'Saison complète'], packs: ['Season packs', 'Saisons complètes'],
     noResults: ['No films or series found.', 'Aucun film ni série trouvé.'],
     sonarrMissing: ['Configure Sonarr in Release Picker settings to search series.', 'Configurez Sonarr dans les réglages de Release Picker pour chercher des séries.'],
     download: ['Download', 'Télécharger'], anyway: ['Download anyway', 'Télécharger quand même'],
@@ -288,9 +288,13 @@
     };
   }
   // How well the file size fits what looks good for its resolution, in MB per minute so long and short films score alike.
+  // For series, scale the runtime by the number of episodes in the season pack or multi-episode release.
   // Band 0 is inside the ideal range (about 2 GB for a 2 hour 1080p film), 3 is far outside it.
   function sizeFit(r, d) {
-    var perMinute = r.size / 1048576 / (r.runtime > 0 ? r.runtime : 115);
+    var episodes = r.fullSeason ? (r.seasonEpisodeCount > 0 ? r.seasonEpisodeCount : 10)
+      : (r.episodeNumbers && r.episodeNumbers.length ? r.episodeNumbers.length : 1);
+    var baseRuntime = r.runtime > 0 ? r.runtime : (r.fullSeason || (r.episodeNumbers && r.episodeNumbers.length) ? 45 : 115);
+    var perMinute = r.size / 1048576 / (baseRuntime * episodes);
     var eff = d.efficient;
     var range = { 1080: eff ? [12.5, 24, 8] : [14, 28, 11], 720: eff ? [8, 14, 5] : [10, 18, 7], 2160: [35, 70, 25] }[d.resolution];
     if (!range || !(perMinute > 0)) return { band: 0, distance: 0, ratio: 1, perMinute: perMinute, floor: range ? range[2] : 0 };
@@ -337,12 +341,15 @@
     var swarm = torrent && r.seeders < 20 ? 1 : 0;
     // Old Usenet posts are the ones most often taken down: within the same size fit, newer first.
     var stale = torrent || prefs.preferFresh === false ? 0 : r.age <= 14 ? 0 : r.age <= 90 ? 1 : r.age <= 365 ? 2 : r.age <= 1000 ? 3 : 4;
+    var isSeriesRelease = r.fullSeason !== undefined || (r.episodeNumbers && r.episodeNumbers.length > 0);
+    var notFullSeason = isSeriesRelease && !r.fullSeason ? 1 : 0;
     return [
       r.failedBefore ? 1 : 0,
       r.rejected ? 1 : 0,
       d.junk ? 1 : 0,
       d.resolution >= 720 ? 0 : 1,
       h.level >= 2 || (torrent && r.seeders < prefs.minSeeders) ? 1 : 0,
+      notFullSeason,
       protocol,
       -d.french,
       rank === undefined ? 3 : rank,
@@ -402,7 +409,8 @@
 
     var isSeries = item._type === 'series' || (Boolean(item.tvdbId) && !item.tmdbId);
     var cacheKey = isSeries ? 's:' + item.tvdbId : 'm:' + item.tmdbId;
-    var selectedSeason = -1;
+    var selectedSeason = null;
+    var seriesId = null;
     var seasonList = [];
 
     var head = el('div', null, box, 'rp-head');
@@ -413,38 +421,58 @@
     button(t('close'), top, close, 'rp-close', 'close').focus();
     var status = el('div', item.hasFile ? t('hasFile') : '', head, 'rp-status');
     status.setAttribute('role', 'status');
+    var seasonWrap = el('div', null, head);
     var controls = el('div', null, head);
     var scroll = el('div', null, box, 'rp-scroll');
 
-    function search() {
-      var key = isSeries ? cacheKey + ':' + selectedSeason : cacheKey;
-      if (!pending[key]) {
-        var request = isSeries
-          ? api('Series', { TvdbId: item.tvdbId }).then(function (added) {
-            return Promise.all([
-              loadPrefs(),
-              seasonList.length ? Promise.resolve(seasonList) : api('Seasons?seriesId=' + added.id),
-              api('SeriesReleases?seriesId=' + added.id + '&seasonNumber=' + selectedSeason)
-            ]).then(function (res) {
-              seasonList = (res[1] || []).filter(function (s) { return s.seasonNumber > 0; });
-              return res[2];
-            });
-          })
-          : api('Movies', { TmdbId: item.tmdbId }).then(function (added) {
-            return loadPrefs().then(function () { return api('Releases?movieId=' + added.id); });
-          });
-        request = request.then(function (releases) {
-          // Radarr/Sonarr keeps a search for 30 minutes; keep ours a little shorter.
-          cache[key] = { at: Date.now(), items: releases.map(function (r) { return { release: r, info: describe(r) }; }) };
+    function ensureSeries() {
+      if (seriesId && seasonList.length) return Promise.resolve();
+      return api('Series', { TvdbId: item.tvdbId }).then(function (added) {
+        seriesId = added.id;
+        return api('Seasons?seriesId=' + seriesId).then(function (seasons) {
+          seasonList = (seasons || []).filter(function (s) { return s.seasonNumber > 0; });
+          if (selectedSeason === null) {
+            selectedSeason = seasonList.length ? seasonList[0].seasonNumber : -1;
+          }
+          renderSeasonBar();
         });
-        pending[key] = { at: Date.now(), done: request };
-        request.catch(function () {}).then(function () { delete pending[key]; });
+      });
+    }
+    function search() {
+      if (!isSeries) {
+        if (!pending[cacheKey]) {
+          var request = api('Movies', { TmdbId: item.tmdbId }).then(function (added) {
+            return loadPrefs().then(function () { return api('Releases?movieId=' + added.id); });
+          }).then(function (releases) {
+            cache[cacheKey] = { at: Date.now(), items: releases.map(function (r) { return { release: r, info: describe(r) }; }) };
+          });
+          pending[cacheKey] = { at: Date.now(), done: request };
+          request.catch(function () {}).then(function () { delete pending[cacheKey]; });
+        }
+        return pending[cacheKey];
       }
-      return pending[key];
+      var holder = { at: Date.now(), done: null };
+      holder.done = ensureSeries().then(function () {
+        var key = cacheKey + ':' + selectedSeason;
+        if (cache[key] && Date.now() - cache[key].at < 20 * 60000) return;
+        if (!pending[key]) {
+          var req = Promise.all([
+            loadPrefs(),
+            api('SeriesReleases?seriesId=' + seriesId + '&seasonNumber=' + selectedSeason)
+          ]).then(function (res) {
+            cache[key] = { at: Date.now(), items: res[1].map(function (r) { return { release: r, info: describe(r) }; }) };
+          });
+          pending[key] = { at: Date.now(), done: req };
+          req.catch(function () {}).then(function () { delete pending[key]; });
+        }
+        return pending[key].done;
+      });
+      return holder;
     }
     function load() {
       controls.textContent = '';
       scroll.textContent = '';
+      if (isSeries) renderSeasonBar();
       var current = dialog, running = search();
       function elapsed() {
         status.textContent = t('asking') + ' ' + Math.round((Date.now() - running.at) / 1000) + ' ' + t('seconds');
@@ -492,8 +520,9 @@
       }
     }
     function renderSeasonBar() {
+      seasonWrap.textContent = '';
       if (!isSeries || !seasonList.length) return;
-      var bar = el('div', null, controls, 'rp-seasons');
+      var bar = el('div', null, seasonWrap, 'rp-seasons');
       function seasonChip(label, num) {
         var b = el('button', label, bar, 'rp-chip');
         b.type = 'button';
@@ -506,10 +535,10 @@
           else load();
         });
       }
-      seasonChip(t('allSeasons'), -1);
       seasonList.forEach(function (s) {
         seasonChip(t('season') + ' ' + s.seasonNumber, s.seasonNumber);
       });
+      seasonChip(t('allSeasons'), -1);
     }
     function show() {
       var key = isSeries ? cacheKey + ':' + selectedSeason : cacheKey;
@@ -525,8 +554,7 @@
       }
     }
 
-    var initialKey = isSeries ? cacheKey + ':' + selectedSeason : cacheKey;
-    if (cache[initialKey] && Date.now() - cache[initialKey].at < 20 * 60000) {
+    if (!isSeries && cache[cacheKey] && Date.now() - cache[cacheKey].at < 20 * 60000) {
       show();
     } else {
       load();
@@ -545,13 +573,15 @@
   }
 
   function releaseList(controls, scroll, status, items, reload, watch, isSeries) {
-    var defaults = { fr: false, multi: false, r1080: false, r720: false, r2160: false, usenet: true, torrent: false, hideJunk: true, accepted: false, max: 0, sort: 'best' };
+    var defaults = { fr: false, multi: false, r1080: false, r720: false, r2160: false, usenet: true, torrent: false, packs: false, hideJunk: true, accepted: false, max: 0, sort: 'best' };
     var f = Object.assign({}, defaults, stored('releasePickerFilters', {}));
     var text = '', shown = 25;
     var bar = el('div', null, controls, 'rp-bar');
     var tools = el('div', null, controls, 'rp-bar');
     var count = el('span', null, undefined, 'rp-count');
     var torrents = items.some(function (i) { return i.release.protocol === 'torrent'; });
+    var hasPacks = isSeries && items.some(function (i) { return i.release.fullSeason; });
+    if (!isSeries) f.packs = false;
     // Usenet is the default view, but an empty list would be useless: fall back to everything when there is none.
     if (f.usenet && !items.some(function (i) { return i.release.protocol === 'usenet'; })) f.usenet = false;
     if (!SORTS[f.sort] || (f.sort === 'seeders' && !torrents)) f.sort = 'best';
@@ -562,10 +592,10 @@
       ['r720', '720p', function (i) { return i.info.resolution === 720; }],
       ['r2160', '4K', function (i) { return i.info.resolution === 2160; }],
       ['usenet', 'Usenet', function (i) { return i.release.protocol === 'usenet'; }],
-      ['torrent', 'Torrent', function (i) { return i.release.protocol === 'torrent'; }],
-      ['hideJunk', t('hideJunk')],
-      ['accepted', t('accepted')]
+      ['torrent', 'Torrent', function (i) { return i.release.protocol === 'torrent'; }]
     ];
+    if (hasPacks) chips.push(['packs', t('packs'), function (i) { return Boolean(i.release.fullSeason); }]);
+    chips.push(['hideJunk', t('hideJunk')], ['accepted', t('accepted')]);
     function changed() {
       try { localStorage.setItem('releasePickerFilters', JSON.stringify(f)); } catch (e) { /* private mode */ }
       shown = 25;
@@ -615,6 +645,7 @@
         return (!f.fr || i.info.french === 2) && (!f.multi || i.info.multi)
           && (!resolutions.length || resolutions.indexOf(i.info.resolution) >= 0)
           && (!(f.usenet || f.torrent) || (f.usenet && i.release.protocol === 'usenet') || (f.torrent && i.release.protocol === 'torrent'))
+          && (!f.packs || i.release.fullSeason)
           && (!f.hideJunk || !i.info.junk) && (!f.accepted || !i.release.rejected)
           && (!f.max || i.release.size <= f.max * 1073741824)
           && (!text || i.release.title.toLowerCase().indexOf(text) >= 0);

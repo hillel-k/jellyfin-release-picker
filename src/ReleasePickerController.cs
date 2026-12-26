@@ -200,9 +200,26 @@ public class ReleasePickerController : ControllerBase
         var query = seasonNumber >= 0
             ? $"release?seriesId={seriesId}&seasonNumber={seasonNumber}"
             : $"release?seriesId={seriesId}";
-        var releases = (await Sonarr(HttpMethod.Get, query))!.AsArray();
+        var seriesTask = Sonarr(HttpMethod.Get, $"series/{seriesId}");
+        var releasesTask = Sonarr(HttpMethod.Get, query);
+        await Task.WhenAll(seriesTask, releasesTask);
+        var episodeCounts = new Dictionary<int, int>();
+        if (seriesTask.Result?["seasons"] is JsonArray seasons)
+        {
+            foreach (var s in seasons)
+            {
+                var num = (int)Ranking.Num(s?["seasonNumber"]);
+                var count = (int)Ranking.Num(s?["statistics"]?["totalEpisodeCount"]);
+                if (num > 0 && count > 0)
+                {
+                    episodeCounts[num] = count;
+                }
+            }
+        }
+
+        var releases = releasesTask.Result!.AsArray();
         var health = await PastOutcomes(seriesId, true);
-        return SlimReleases(releases, health);
+        return SlimReleases(releases, health, episodeCounts);
     });
 
     [HttpPost("SeriesGrab")]
@@ -216,7 +233,7 @@ public class ReleasePickerController : ControllerBase
         return new JsonObject { ["ok"] = true };
     });
 
-    private static JsonArray SlimReleases(JsonArray releases, Outcomes health)
+    private static JsonArray SlimReleases(JsonArray releases, Outcomes health, Dictionary<int, int>? episodeCounts = null)
     {
         // Only what the picker shows: download links can carry indexer API keys.
         string[] keep = ["guid", "indexerId", "title", "size", "indexer", "protocol", "seeders", "age", "ageHours",
@@ -230,6 +247,15 @@ public class ReleasePickerController : ControllerBase
                 if (release![key] is JsonNode val)
                 {
                     slim[key] = val.DeepClone();
+                }
+            }
+
+            if (episodeCounts is not null && release!["seasonNumber"] is JsonNode snNode)
+            {
+                var sn = (int)Ranking.Num(snNode);
+                if (episodeCounts.TryGetValue(sn, out var epCount))
+                {
+                    slim["seasonEpisodeCount"] = epCount;
                 }
             }
 
