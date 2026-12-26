@@ -1040,7 +1040,7 @@ public class ReleasePickerController : ControllerBase
     internal static Task<JsonNode?> Sonarr(HttpMethod method, string path, JsonNode? body = null) =>
         ArrCall(true, method, path, body);
 
-    private static async Task<JsonNode?> ArrCall(bool sonarr, HttpMethod method, string path, JsonNode? body = null)
+    internal static async Task<JsonNode?> ArrCall(bool sonarr, HttpMethod method, string path, JsonNode? body = null)
     {
         var baseUrl = sonarr ? Config.SonarrUrl : Config.RadarrUrl;
         var apiKey = sonarr ? Config.SonarrApiKey : Config.ApiKey;
