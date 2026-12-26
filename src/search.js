@@ -185,7 +185,7 @@
     '.rp-box{display:flex;flex-direction:column;width:min(1060px,96vw);height:min(880px,92vh);background:var(--surface);border:1px solid rgba(255,255,255,.12);border-radius:14px;overflow:hidden;box-shadow:0 28px 80px rgba(0,0,0,.65)}',
     '.rp-head{padding:16px 20px 14px;border-bottom:1px solid var(--line);background:rgba(255,255,255,.02)}',
     '.rp-title{display:flex;align-items:center;gap:12px}.rp-title .rp-poster{width:42px;border-radius:6px;box-shadow:0 4px 12px rgba(0,0,0,.4)}.rp-title h2{flex:1;min-width:0;margin:0;font-size:18px;font-weight:600;letter-spacing:-.01em}',
-    '.rp-status:not(:empty){margin-top:8px;color:var(--muted);font-size:13px}.rp-watch{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-top:8px}.rp-view-requests{margin-left:auto}',
+    '.rp-status:not(:empty){margin-top:8px;color:var(--muted);font-size:13px}.rp-watch{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-top:10px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:rgba(0,164,220,.06)}.rp-watch-info{flex:1;min-width:200px}.rp-watch-msg{font-size:13px;font-weight:500}.rp-watch progress{display:block;width:100%;height:5px;margin-top:6px;appearance:none;border:0;border-radius:999px;overflow:hidden;background:var(--raised)}.rp-watch progress::-webkit-progress-bar{background:var(--raised)}.rp-watch progress::-webkit-progress-value{background:var(--accent)}.rp-watch progress::-moz-progress-bar{background:var(--accent)}.rp-view-requests{margin-left:auto}',
     '.rp-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px}',
     '.rp-group{display:inline-flex;flex-wrap:wrap;gap:6px;border:0}',
     '.rp-chip,.rp-field{height:32px;margin:0;padding:0 11px;font:inherit;font-size:12.5px;color:var(--text);background:rgba(255,255,255,.04);border:1px solid var(--line);border-radius:999px;cursor:pointer;transition:background .15s,border-color .15s,color .15s}',
@@ -561,40 +561,59 @@
         button(t('again'), scroll, load, 'button-submit block rp-choose');
       });
     }
-    // After a grab, say what happens to it: a Usenet job can abort within a minute.
+    // After a grab, follow it live with progress bar, speed, and ETA.
     var watching = null;
     function watch() {
       grabbed = true;
       var line = head.querySelector('.rp-watch') || el('div', null, head, 'rp-watch');
       line.setAttribute('role', 'status');
-      var msg = line.querySelector('.rp-watch-msg') || el('span', '', line, 'rp-watch-msg');
+      var info = line.querySelector('.rp-watch-info') || el('div', null, line, 'rp-watch-info');
+      var msg = info.querySelector('.rp-watch-msg') || el('div', '', info, 'rp-watch-msg ui-dot');
+      msg.style.setProperty('--tone', 'var(--accent)');
       msg.textContent = t('watching');
+      var bar = info.querySelector('progress') || el('progress', null, info);
+      bar.max = 100;
+      bar.removeAttribute('value');
       if (!line.querySelector('.rp-view-requests')) {
         button(t('view'), line, function () { close(); location.hash = VIEW; }, 'rp-view-requests');
       }
       var started = Date.now();
       clearInterval(watching);
       watching = setInterval(function () {
-        if (Date.now() - started > 5 * 60000) { clearInterval(watching); return; }
+        if (Date.now() - started > 30 * 60000) { clearInterval(watching); return; }
         api('Requests').then(function (movies) {
           var found = movies.filter(function (m) {
             return isSeries ? m.isSeries && m.tvdbId === item.tvdbId : !m.isSeries && m.tmdbId === item.tmdbId;
           })[0];
           if (!found || !line.isConnected) return;
-          msg.textContent = t(found.state === 'sent' ? 'sentState' : found.state)
-            + (typeof found.progress === 'number' ? ' · ' + found.progress + '%' : '') + (found.detail ? ' · ' + found.detail : '');
+          var parts = [t(found.state === 'sent' ? 'sentState' : found.state)];
+          if (typeof found.progress === 'number') {
+            parts.push(found.progress + '%');
+            bar.value = found.progress;
+          } else if (found.state === 'importing' || found.state === 'downloaded') {
+            bar.value = 100;
+          } else {
+            bar.removeAttribute('value');
+          }
+          if (found.speed > 0) parts.push(speedText(found.speed));
+          if (found.timeLeft && found.state === 'downloading') parts.push(timeLeft(found.timeLeft) + ' ' + t('left'));
+          if (found.detail) parts.push(found.detail);
+          msg.textContent = parts.join(' · ');
           if (found.state === 'downloaded') {
+            msg.style.setProperty('--tone', 'var(--ok)');
             msg.style.color = 'var(--ok)';
             clearInterval(watching);
           } else if (['downloadFailed', 'attention', 'lost'].indexOf(found.state) >= 0) {
+            msg.style.setProperty('--tone', 'var(--bad)');
             msg.style.color = 'var(--bad)';
+            bar.remove();
             if (!line.querySelector('.rp-next')) {
               button(t('next'), line, function () { line.remove(); delete cache[cacheKey]; load(); }, 'button-submit rp-next', 'skip_next');
             }
             clearInterval(watching);
           }
         }).catch(function () {});
-      }, 5000);
+      }, 4000);
       timers.push(watching);
     }
     function renderSeasonBar() {
@@ -1247,15 +1266,27 @@
       if (movie.year) el('small', '(' + movie.year + ')', title);
       el('span', t(movie.isSeries ? 'serie' : 'film'), title, 'ui-badge' + (movie.isSeries ? ' accent' : ''));
       var stateLine = el('div', null, body, 'rr-state ui-dot');
-      var bar = typeof movie.progress === 'number' ? el('progress', null, body) : null;
+      var activeBar = ['sent', 'queued', 'downloading', 'importing'].indexOf(movie.state) >= 0 || typeof movie.progress === 'number';
+      var bar = activeBar ? el('progress', null, body) : null;
       if (bar) { bar.max = 100; bar.setAttribute('aria-label', movie.title); }
       function progress(m) {
-        // A time left is only worth showing next to a speed; with none, say so instead of counting down.
-        var pace = m.state === 'downloading' ? (m.speed > 0 && m.timeLeft ? ' · ' + speedText(m.speed) + ' · ' + timeLeft(m.timeLeft) + ' ' + t('left') : ' · ' + t('noEta'))
-          : m.state === 'stalled' ? ' · 0 ' + t('byteRate') : '';
+        var pace = '';
+        if (m.state === 'downloading') {
+          var bits = [];
+          if (m.speed > 0) bits.push(speedText(m.speed));
+          if (m.timeLeft) bits.push(timeLeft(m.timeLeft) + ' ' + t('left'));
+          else if (!(m.speed > 0)) bits.push(t('noEta'));
+          pace = ' · ' + bits.join(' · ');
+        } else if (m.state === 'stalled') {
+          pace = ' · 0 ' + t('byteRate');
+        }
         stateLine.textContent = t(m.state === 'sent' ? 'sentState' : m.state) + (typeof m.progress === 'number' ? ' · ' + m.progress + '%' : '')
           + (m.size ? ' · ' + gigabytes(m.size) : '') + pace;
-        if (bar) bar.value = m.progress;
+        if (bar) {
+          if (typeof m.progress === 'number') bar.value = m.progress;
+          else if (m.state === 'importing') bar.value = 100;
+          else bar.removeAttribute('value');
+        }
       }
       progress(movie);
       live[(movie.isSeries ? 's:' : 'm:') + (movie.seriesId || movie.movieId)] = progress;

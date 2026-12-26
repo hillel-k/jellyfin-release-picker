@@ -556,7 +556,7 @@ public class ReleasePickerController : ControllerBase
                 ["failedAfter"] = failedAfter is double after ? JsonValue.Create(after) : null,
                 ["client"] = (item?["downloadClient"] ?? Client(failure))?.DeepClone(),
                 ["size"] = item?["size"]?.DeepClone(),
-                ["timeLeft"] = state == "downloading" && speed > 0 ? item?["timeleft"]?.DeepClone() : null,
+                ["timeLeft"] = state == "downloading" && (speed is null || speed > 0) ? item?["timeleft"]?.DeepClone() : null,
                 ["detail"] = failure?["data"]?["message"]?.DeepClone() ?? item?["errorMessage"]?.DeepClone() ?? (statusMessage is not null ? JsonValue.Create(statusMessage) : null)
             });
         }
@@ -937,7 +937,7 @@ public class ReleasePickerController : ControllerBase
             }
 
             var seconds = (now - track.AnchorTime).TotalSeconds;
-            if (seconds >= 20)
+            if (seconds >= 5)
             {
                 track.Speed = Math.Max(0, track.AnchorLeft - left) / seconds;
                 track.AnchorTime = now;
