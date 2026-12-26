@@ -14,6 +14,9 @@
     film: ['Film', 'Film'], serie: ['Series', 'Série'],
     seasons: ['seasons', 'saisons'], season: ['Season', 'Saison'], allSeasons: ['All seasons', 'Toutes les saisons'],
     fullSeason: ['Full season', 'Saison complète'], packs: ['Season packs', 'Saisons complètes'],
+    episodes: ['Episodes', 'Épisodes'], allEpisodes: ['All episodes', 'Tous les épisodes'],
+    pickSeason: ['Choose a season to search releases', 'Choisissez une saison pour chercher les versions'],
+    epCount: ['episodes', 'épisodes'],
     noResults: ['No films or series found.', 'Aucun film ni série trouvé.'],
     sonarrMissing: ['Configure Sonarr in Release Picker settings to search series.', 'Configurez Sonarr dans les réglages de Release Picker pour chercher des séries.'],
     download: ['Download', 'Télécharger'], anyway: ['Download anyway', 'Télécharger quand même'],
@@ -252,6 +255,11 @@
     '.rp-card-title{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;line-height:1.3;margin-top:6px}',
     '.rp-seasons{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}',
     '.rp-seasons .rp-chip{height:30px;padding:0 10px;font-size:12px}',
+    '.rp-season-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:10px;margin-top:14px}',
+    '.rp-season-card{display:flex;flex-direction:column;align-items:flex-start;gap:4px;padding:14px;border:1px solid var(--line);border-radius:10px;background:rgba(255,255,255,.03);color:var(--text);font:inherit;cursor:pointer;text-align:left;transition:background .15s,border-color .15s,transform .15s}',
+    '.rp-season-card:hover{background:rgba(0,164,220,.1);border-color:rgba(0,164,220,.55);transform:translateY(-2px)}',
+    '.rp-season-card strong{font-size:15px;font-weight:600}.rp-season-card span{font-size:12.5px;color:var(--muted)}',
+    '.rp-season-card.done{border-color:rgba(76,195,138,.35)}',
 
     /* Menu entry */
     '[data-problems]::after{content:attr(data-problems);background:#d9453d;color:#fff;border-radius:1em;padding:0 .4em;margin-left:.2em;font-size:.75em;line-height:1.5}',
@@ -432,7 +440,7 @@
     var isSeries = item._type === 'series' || (Boolean(item.tvdbId) && !item.tmdbId);
     var cacheKey = isSeries ? 's:' + item.tvdbId : 'm:' + item.tmdbId;
     var seasonList = isSeries && Array.isArray(item.seasons) ? item.seasons.filter(function (s) { return s.seasonNumber > 0; }) : [];
-    var selectedSeason = isSeries ? (seasonList.length ? seasonList[0].seasonNumber : null) : null;
+    var selectedSeason = isSeries && seasonList.length === 1 ? seasonList[0].seasonNumber : null;
     var seriesId = null;
     var addedId = null;
     var newlyAdded = false;
@@ -619,9 +627,48 @@
       }
     }
 
+    function pickSeasonPrompt() {
+      var current = dialog;
+      controls.textContent = '';
+      scroll.textContent = '';
+      status.textContent = t('pickSeason');
+      for (var k = 0; k < 3; k++) el('div', null, scroll, 'rp-skel-row');
+      ensureSeries(current).then(function () {
+        if (dialog !== current) return;
+        if (seasonList.length <= 1) {
+          selectedSeason = seasonList.length ? seasonList[0].seasonNumber : -1;
+          load();
+          return;
+        }
+        scroll.textContent = '';
+        var grid = el('div', null, scroll, 'rp-season-grid');
+        seasonList.forEach(function (s) {
+          var st = s.statistics || {};
+          var have = st.episodeFileCount || 0;
+          var total = st.totalEpisodeCount || 0;
+          var card = el('button', null, grid, 'rp-season-card' + (total > 0 && have >= total ? ' done' : ''));
+          card.type = 'button';
+          el('strong', t('season') + ' ' + s.seasonNumber, card);
+          if (total > 0) el('span', have + ' / ' + total + ' ' + t('epCount'), card);
+          card.addEventListener('click', function () {
+            selectedSeason = s.seasonNumber;
+            var key = cacheKey + ':' + selectedSeason;
+            if (cache[key] && Date.now() - cache[key].at < 20 * 60000) show();
+            else load();
+          });
+        });
+      }).catch(function (e) {
+        if (dialog !== current) return;
+        scroll.textContent = '';
+        status.textContent = e.message;
+      });
+    }
+
     var initialKey = isSeries && selectedSeason !== null ? cacheKey + ':' + selectedSeason : cacheKey;
-    if (cache[initialKey] && Date.now() - cache[initialKey].at < 20 * 60000) {
+    if ((!isSeries || selectedSeason !== null) && cache[initialKey] && Date.now() - cache[initialKey].at < 20 * 60000) {
       show();
+    } else if (isSeries && selectedSeason === null) {
+      pickSeasonPrompt();
     } else {
       load();
     }
@@ -641,7 +688,7 @@
   }
 
   function releaseList(controls, scroll, status, items, reload, watch, isSeries, onGrabStart, onGrabFail) {
-    var defaults = { fr: false, multi: false, r1080: false, r720: false, r2160: false, usenet: false, torrent: false, packs: false, hideJunk: true, accepted: false, max: 0, sort: 'best' };
+    var defaults = { fr: false, multi: false, r1080: false, r720: false, r2160: false, usenet: false, torrent: false, hideJunk: true, accepted: false, max: 0, sort: 'best' };
     var saved = stored('releasePickerFiltersV2', {});
     var f = Object.assign({}, defaults, {
       sort: saved.sort || defaults.sort,
@@ -650,13 +697,22 @@
       usenet: Boolean(saved.usenet),
       torrent: Boolean(saved.torrent)
     });
-    var text = '', shown = 25;
+    var text = '', shown = 25, epFilter = 0;
     var bar = el('div', null, controls, 'rp-bar');
     var tools = el('div', null, controls, 'rp-bar');
     var count = el('span', null, undefined, 'rp-count');
     var torrents = items.some(function (i) { return i.release.protocol === 'torrent'; });
-    var hasPacks = isSeries && items.some(function (i) { return i.release.fullSeason; });
-    if (!isSeries) f.packs = false;
+    var packCount = isSeries ? items.filter(function (i) { return i.release.fullSeason; }).length : 0;
+    var epCount = isSeries ? items.length - packCount : 0;
+    var seriesMode = isSeries ? (packCount > 0 ? 'packs' : 'episodes') : 'all';
+    var epNumbers = [];
+    if (isSeries && epCount > 0) {
+      var epSet = {};
+      items.forEach(function (i) {
+        (i.release.episodeNumbers || []).forEach(function (n) { epSet[n] = true; });
+      });
+      epNumbers = Object.keys(epSet).map(Number).sort(function (a, b) { return a - b; });
+    }
     if (!SORTS[f.sort] || (f.sort === 'seeders' && !torrents)) f.sort = 'best';
     var chips = [
       ['fr', 'FR', function (i) { return i.info.french === 2; }],
@@ -665,10 +721,10 @@
       ['r720', '720p', function (i) { return i.info.resolution === 720; }],
       ['r2160', '4K', function (i) { return i.info.resolution === 2160; }],
       ['usenet', 'Usenet', function (i) { return i.release.protocol === 'usenet'; }],
-      ['torrent', 'Torrent', function (i) { return i.release.protocol === 'torrent'; }]
+      ['torrent', 'Torrent', function (i) { return i.release.protocol === 'torrent'; }],
+      ['hideJunk', t('hideJunk')],
+      ['accepted', t('accepted')]
     ];
-    if (hasPacks) chips.push(['packs', t('packs'), function (i) { return Boolean(i.release.fullSeason); }]);
-    chips.push(['hideJunk', t('hideJunk')], ['accepted', t('accepted')]);
     function changed() {
       try { localStorage.setItem('releasePickerFiltersV2', JSON.stringify(f)); } catch (e) { /* private mode */ }
       shown = 25;
@@ -677,6 +733,32 @@
     function build() {
       bar.textContent = '';
       tools.textContent = '';
+      if (isSeries && packCount > 0 && epCount > 0) {
+        var modeSeg = el('div', null, bar, 'rp-seg');
+        [['packs', t('packs') + ' (' + packCount + ')'], ['episodes', t('episodes') + ' (' + epCount + ')']].forEach(function (pair) {
+          var mb = el('button', pair[1], modeSeg, 'rp-seg-btn');
+          mb.type = 'button';
+          mb.setAttribute('aria-pressed', String(seriesMode === pair[0]));
+          mb.addEventListener('click', function () {
+            if (seriesMode === pair[0]) return;
+            seriesMode = pair[0];
+            epFilter = 0;
+            build();
+            shown = 25;
+            draw();
+          });
+        });
+      }
+      if (isSeries && seriesMode === 'episodes' && epNumbers.length > 1) {
+        var epSel = el('select', null, bar, 'rp-field rp-ep');
+        epSel.setAttribute('aria-label', t('allEpisodes'));
+        el('option', t('allEpisodes'), epSel).value = 0;
+        epNumbers.forEach(function (n) {
+          el('option', 'E' + String(n).padStart(2, '0'), epSel).value = n;
+        });
+        epSel.value = epFilter;
+        epSel.addEventListener('change', function () { epFilter = Number(epSel.value); shown = 25; draw(); });
+      }
       var group = el('div', null, bar, 'rp-group');
       chips.forEach(function (chip) {
         var b = el('button', chip[1], chip[2] ? group : tools, 'rp-chip');
@@ -718,7 +800,8 @@
         return (!f.fr || i.info.french === 2) && (!f.multi || i.info.multi)
           && (!resolutions.length || resolutions.indexOf(i.info.resolution) >= 0)
           && (!(f.usenet || f.torrent) || (f.usenet && i.release.protocol === 'usenet') || (f.torrent && i.release.protocol === 'torrent'))
-          && (!f.packs || i.release.fullSeason)
+          && (!isSeries || (seriesMode === 'packs' ? i.release.fullSeason : !i.release.fullSeason))
+          && (!epFilter || (i.release.episodeNumbers && i.release.episodeNumbers.indexOf(epFilter) >= 0))
           && (!f.hideJunk || !i.info.junk) && (!f.accepted || !i.release.rejected)
           && (!f.max || i.release.size <= f.max * 1073741824)
           && (!text || i.release.title.toLowerCase().indexOf(text) >= 0);
