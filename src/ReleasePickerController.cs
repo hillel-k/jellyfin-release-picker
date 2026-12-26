@@ -81,7 +81,7 @@ public class ReleasePickerController : ControllerBase
         var text = term ?? q ?? query;
         return string.IsNullOrWhiteSpace(text)
             ? Task.FromResult<ActionResult>(BadRequest(new { error = "Give a movie title in ?term=" }))
-            : Run(() => Radarr(HttpMethod.Get, "movie/lookup?term=" + Uri.EscapeDataString(text)));
+            : Run(async () => SlimLookup((await Radarr(HttpMethod.Get, "movie/lookup?term=" + Uri.EscapeDataString(text)))?.AsArray(), false));
     }
 
     [HttpGet("SeriesSearch")]
@@ -95,7 +95,58 @@ public class ReleasePickerController : ControllerBase
 
         return !HasSonarr
             ? Task.FromResult<ActionResult>(Content("[]", "application/json"))
-            : Run(() => Sonarr(HttpMethod.Get, "series/lookup?term=" + Uri.EscapeDataString(text)));
+            : Run(async () => SlimLookup((await Sonarr(HttpMethod.Get, "series/lookup?term=" + Uri.EscapeDataString(text)))?.AsArray(), true));
+    }
+
+    private static JsonArray SlimLookup(JsonArray? items, bool isSeries)
+    {
+        var result = new JsonArray();
+        if (items is null)
+        {
+            return result;
+        }
+
+        foreach (var item in items)
+        {
+            if (item is null)
+            {
+                continue;
+            }
+
+            var slim = new JsonObject
+            {
+                ["title"] = item["title"]?.DeepClone(),
+                ["year"] = item["year"]?.DeepClone(),
+                ["remotePoster"] = (item["remotePoster"] ?? WebPoster(item)) is string p ? JsonValue.Create(p) : null,
+                ["overview"] = item["overview"]?.DeepClone()
+            };
+            if (isSeries)
+            {
+                slim["id"] = item["id"]?.DeepClone();
+                slim["tvdbId"] = item["tvdbId"]?.DeepClone();
+                if (item["seasons"] is JsonArray seasons)
+                {
+                    var slimSeasons = new JsonArray();
+                    foreach (var s in seasons)
+                    {
+                        if (s?["seasonNumber"] is JsonNode sn)
+                        {
+                            slimSeasons.Add(new JsonObject { ["seasonNumber"] = sn.DeepClone() });
+                        }
+                    }
+                    slim["seasons"] = slimSeasons;
+                }
+            }
+            else
+            {
+                slim["tmdbId"] = item["tmdbId"]?.DeepClone();
+                slim["hasFile"] = item["hasFile"]?.DeepClone();
+            }
+
+            result.Add(slim);
+        }
+
+        return result;
     }
 
     [HttpPost("Movies")]
@@ -137,9 +188,10 @@ public class ReleasePickerController : ControllerBase
     [HttpGet("Releases")]
     public Task<ActionResult> Releases([FromQuery] int movieId) => Run(async () =>
     {
-        var releases = (await Radarr(HttpMethod.Get, $"release?movieId={movieId}"))!.AsArray();
-        var health = await PastOutcomes(movieId);
-        return SlimReleases(releases, health);
+        var releasesTask = Radarr(HttpMethod.Get, $"release?movieId={movieId}");
+        var healthTask = PastOutcomes(movieId);
+        await Task.WhenAll(releasesTask, healthTask);
+        return SlimReleases(releasesTask.Result!.AsArray(), healthTask.Result);
     });
 
     [HttpPost("Series")]
@@ -158,7 +210,12 @@ public class ReleasePickerController : ControllerBase
                 ["tags"] = new JsonArray(await TagId(true) ?? await CreateTag(true)),
                 ["applyTags"] = "add"
             });
-            return new JsonObject { ["id"] = id, ["newlyAdded"] = false };
+            return new JsonObject
+            {
+                ["id"] = id,
+                ["newlyAdded"] = false,
+                ["seasons"] = existing[0]!["seasons"]?.DeepClone() ?? new JsonArray()
+            };
         }
 
         if (Config.SonarrQualityProfileId <= 0 || string.IsNullOrEmpty(Config.SonarrRootFolderPath))
@@ -180,7 +237,12 @@ public class ReleasePickerController : ControllerBase
         };
         series["tags"] = new JsonArray(await TagId(true) ?? await CreateTag(true));
         var added = await Sonarr(HttpMethod.Post, "series", series);
-        return new JsonObject { ["id"] = added!["id"]!.GetValue<int>(), ["newlyAdded"] = true };
+        return new JsonObject
+        {
+            ["id"] = added!["id"]!.GetValue<int>(),
+            ["newlyAdded"] = true,
+            ["seasons"] = added["seasons"]?.DeepClone() ?? new JsonArray()
+        };
     });
 
     [HttpGet("Seasons")]
@@ -204,7 +266,8 @@ public class ReleasePickerController : ControllerBase
             : $"release?seriesId={seriesId}";
         var seriesTask = Sonarr(HttpMethod.Get, $"series/{seriesId}");
         var releasesTask = Sonarr(HttpMethod.Get, query);
-        await Task.WhenAll(seriesTask, releasesTask);
+        var healthTask = PastOutcomes(seriesId, true);
+        await Task.WhenAll(seriesTask, releasesTask, healthTask);
         var episodeCounts = new Dictionary<int, int>();
         if (seriesTask.Result?["seasons"] is JsonArray seasons)
         {
@@ -219,9 +282,7 @@ public class ReleasePickerController : ControllerBase
             }
         }
 
-        var releases = releasesTask.Result!.AsArray();
-        var health = await PastOutcomes(seriesId, true);
-        return SlimReleases(releases, health, episodeCounts);
+        return SlimReleases(releasesTask.Result!.AsArray(), healthTask.Result, episodeCounts);
     });
 
     [HttpPost("SeriesGrab")]
@@ -615,7 +676,14 @@ public class ReleasePickerController : ControllerBase
         // Health hints are extras: the release list must still show if one of these calls fails.
         try
         {
-            var history = await RecentHistory(sonarr);
+            var endpoint = sonarr ? $"series/{itemId}" : $"movie/{itemId}";
+            var blocklistEndpoint = sonarr ? "blocklist?page=1&pageSize=200" : $"blocklist/movie?movieId={itemId}";
+            var historyTask = RecentHistory(sonarr);
+            var itemTask = ArrCall(sonarr, HttpMethod.Get, endpoint);
+            var blocklistTask = ArrCall(sonarr, HttpMethod.Get, blocklistEndpoint);
+            await Task.WhenAll(historyTask, itemTask, blocklistTask);
+
+            var history = historyTask.Result;
             var broken = history.Where(r => r["eventType"]?.ToString() == "downloadFailed").ToList();
             failed.UnionWith(broken.Select(r => Normalize(r["sourceTitle"]?.ToString())));
             var brokenJobs = broken.Select(r => r["downloadId"]?.ToString()).Where(d => !string.IsNullOrEmpty(d)).ToHashSet();
@@ -628,10 +696,8 @@ public class ReleasePickerController : ControllerBase
                 }
             }
 
-            var endpoint = sonarr ? $"series/{itemId}" : $"movie/{itemId}";
-            runtime = (await ArrCall(sonarr, HttpMethod.Get, endpoint))?["runtime"]?.GetValue<int>() ?? 0;
-            var blocklistEndpoint = sonarr ? $"blocklist?page=1&pageSize=200" : $"blocklist/movie?movieId={itemId}";
-            var blocklistNode = await ArrCall(sonarr, HttpMethod.Get, blocklistEndpoint);
+            runtime = itemTask.Result?["runtime"]?.GetValue<int>() ?? 0;
+            var blocklistNode = blocklistTask.Result;
             var entries = sonarr ? blocklistNode?["records"]?.AsArray() : blocklistNode?.AsArray();
             if (entries is not null)
             {
@@ -862,6 +928,14 @@ public class ReleasePickerController : ControllerBase
             foreach (var gone in Tracks.Keys.Where(k => !seen.Contains(k)).ToList())
             {
                 Tracks.Remove(gone);
+            }
+        }
+
+        if (Stalls.Count > 200)
+        {
+            foreach (var kv in Stalls.Where(kv => !seen.Contains(kv.Value.QueueId)).ToList())
+            {
+                Stalls.TryRemove(kv.Key, out _);
             }
         }
     }

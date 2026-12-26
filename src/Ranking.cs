@@ -130,7 +130,9 @@ internal static class Ranking
         }
 
         var fit = Fit(release, info, past.Runtime);
-        if (past.Runtime > 0 && fit.Floor > 0 && fit.PerMinute < fit.Floor)
+        var isFull = release["fullSeason"] is JsonValue fs && fs.TryGetValue<bool>(out var full) && full;
+        var hasKnownEpisodes = !isFull || Num(release["seasonEpisodeCount"]) > 0;
+        if (past.Runtime > 0 && hasKnownEpisodes && fit.Floor > 0 && fit.PerMinute < fit.Floor)
         {
             level = Math.Max(level, 1);
         }

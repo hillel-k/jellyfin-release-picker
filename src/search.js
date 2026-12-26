@@ -5,8 +5,8 @@
   var FR = /^fr/i.test(document.documentElement.getAttribute('lang') || navigator.language || '');
   var WORDS = {
     requests: ['Requests', 'Demandes'], close: ['Close', 'Fermer'], find: ['Find releases', 'Chercher les versions'],
-    again: ['Search again', 'Relancer la recherche'], searching: ['Searching Radarr…', 'Recherche Radarr…'],
-    asking: ['Adding to Radarr and asking your indexers. This can take a minute…', 'Ajout à Radarr et interrogation des indexeurs. Cela peut prendre une minute…'],
+    again: ['Search again', 'Relancer la recherche'], searching: ['Searching…', 'Recherche…'],
+    asking: ['Asking your indexers. This can take a moment…', 'Interrogation des indexeurs. Cela peut prendre un moment…'],
     none: ['No releases found.', 'Aucune version trouvée.'], noMovies: ['Radarr found no movies.', 'Radarr ne trouve aucun film.'],
     hasFile: ['Radarr already has a file for this movie.', 'Radarr a déjà un fichier pour ce film.'],
     row: ['Download', 'Télécharger'], inRadarr: ['In Radarr', 'Dans Radarr'], inSonarr: ['In Sonarr', 'Dans Sonarr'],
@@ -182,7 +182,7 @@
     '.rp-box{display:flex;flex-direction:column;width:min(1060px,96vw);height:min(880px,92vh);background:var(--surface);border:1px solid rgba(255,255,255,.12);border-radius:14px;overflow:hidden;box-shadow:0 28px 80px rgba(0,0,0,.65)}',
     '.rp-head{padding:16px 20px 14px;border-bottom:1px solid var(--line);background:rgba(255,255,255,.02)}',
     '.rp-title{display:flex;align-items:center;gap:12px}.rp-title .rp-poster{width:42px;border-radius:6px;box-shadow:0 4px 12px rgba(0,0,0,.4)}.rp-title h2{flex:1;min-width:0;margin:0;font-size:18px;font-weight:600;letter-spacing:-.01em}',
-    '.rp-status:not(:empty){margin-top:8px;color:var(--muted);font-size:13px}.rp-watch{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin-top:8px}.rp-view-requests{margin-top:8px}',
+    '.rp-status:not(:empty){margin-top:8px;color:var(--muted);font-size:13px}.rp-watch{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-top:8px}.rp-view-requests{margin-left:auto}',
     '.rp-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px}',
     '.rp-group{display:inline-flex;flex-wrap:wrap;gap:6px;border:0}',
     '.rp-chip,.rp-field{height:32px;margin:0;padding:0 11px;font:inherit;font-size:12.5px;color:var(--text);background:rgba(255,255,255,.04);border:1px solid var(--line);border-radius:999px;cursor:pointer;transition:background .15s,border-color .15s,color .15s}',
@@ -244,7 +244,9 @@
     '.rp-card .cardImageContainer{border:1px solid rgba(255,255,255,.1);border-radius:8px;overflow:hidden;box-shadow:0 8px 22px rgba(0,0,0,.4)}',
     '.rp-card-cta{position:absolute;inset:auto 8px 8px 8px;padding:6px 8px;border-radius:6px;background:rgba(0,164,220,.92);color:#fff;font-size:12px;font-weight:600;text-align:center;opacity:0;transform:translateY(4px);transition:opacity .15s,transform .15s;pointer-events:none}',
     '.rp-card:hover .rp-card-cta,.rp-card:focus-visible .rp-card-cta{opacity:1;transform:translateY(0)}',
-    '.rp-card-skel{width:160px;height:240px;margin:6px;border-radius:8px;background:rgba(255,255,255,.05);animation:rpPulse 1.3s ease-in-out infinite}',
+    '.rp-card-skel .cardImageContainer{background:rgba(255,255,255,.06);animation:rpPulse 1.3s ease-in-out infinite}',
+    '.rp-card-skel .cardText{height:14px;width:72%;margin:8px auto 0;border-radius:4px;background:rgba(255,255,255,.06);animation:rpPulse 1.3s ease-in-out infinite}',
+    '@media (hover:none){.rp-card-cta{opacity:.92;transform:none}}',
     '.rp-card-pill{position:absolute;top:8px;left:8px;padding:2px 7px;border-radius:5px;background:rgba(16,16,16,.82);backdrop-filter:blur(4px);border:1px solid rgba(255,255,255,.14);color:#fff;font-size:11px;font-weight:600;letter-spacing:.02em}',
     '.rp-card-pill.series{border-color:rgba(0,164,220,.5);color:#6bd4ff}',
     '.rp-card-title{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;line-height:1.3;margin-top:6px}',
@@ -257,7 +259,7 @@
 
     '@media (max-width:700px){',
     '.rp-box{width:100vw;height:100dvh;border:0;border-radius:0}.rp-head,.rp-scroll{padding-left:12px;padding-right:12px}.rp-title .rp-poster{display:none}',
-    '.rp-head .rp-bar{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}.rp-head .rp-bar::-webkit-scrollbar{display:none}.rp-head .rp-bar>*{flex:0 0 auto}.rp-count{margin-left:0}',
+    '.rp-head .rp-bar{flex-wrap:wrap;gap:6px}.rp-count{margin-left:0}',
     '.rp-colhead{display:none}.rp-release{grid-template-columns:minmax(0,1fr) minmax(0,1fr);row-gap:8px}.rp-release>.rp-main,.rp-release>.ui-btn{grid-column:1/-1}.rp-release .ui-btn{height:44px}.rp-release .ui-btn.ui-icon:not(.rp-armed){width:100%;justify-self:stretch}.rp-release .ui-btn.ui-icon .ui-label{position:static;width:auto;height:auto;overflow:visible;clip:auto}.rp-release .ui-btn.ui-icon{gap:8px}',
     '.rr-item,.rr-film{grid-template-columns:48px minmax(0,1fr);row-gap:8px;padding:12px}.rr-item .rp-poster{width:48px;align-self:start}.rr-actions{grid-column:1/-1;flex-direction:row;flex-wrap:wrap}',
     '.rr-film{grid-template-columns:40px minmax(0,1fr)}.rr-event{grid-template-columns:1fr}}'
@@ -318,8 +320,10 @@
   }
   // Set from the plugin settings before the first ranking; these are the defaults.
   var prefs = { retentionDays: 3000, minSeeders: 5, preferUsenet: true, preferFresh: true };
+  var prefsLoaded = false;
   function loadPrefs() {
-    return api('Preferences').then(function (p) { prefs = p; }).catch(function () {});
+    if (prefsLoaded) return Promise.resolve();
+    return api('Preferences').then(function (p) { prefs = p; prefsLoaded = true; }).catch(function () {});
   }
   // 2 = will almost certainly not download, 1 = risky, 0 = nothing known against it.
   function health(r, d) {
@@ -336,7 +340,8 @@
     if (torrent && !r.seeders) flag(2, t('noSeeders'));
     else if (torrent && r.seeders < prefs.minSeeders) flag(1, t('fewSeeders') + ' (' + r.seeders + ')');
     var fit = sizeFit(r, d);
-    if (r.runtime > 0 && fit.floor && fit.perMinute < fit.floor) flag(1, t('thin'));
+    var hasKnownEpisodes = !r.fullSeason || r.seasonEpisodeCount > 0;
+    if (r.runtime > 0 && hasKnownEpisodes && fit.floor && fit.perMinute < fit.floor) flag(1, t('thin'));
     if (r.indexerTotal >= 5 && r.indexerFailed / r.indexerTotal >= 0.4) flag(1, r.indexerFailed + ' / ' + r.indexerTotal + ' ' + t('unreliable'));
     return { level: level, label: level ? t('caution') : t('noIssue'), reasons: reasons };
   }
@@ -426,12 +431,14 @@
 
     var isSeries = item._type === 'series' || (Boolean(item.tvdbId) && !item.tmdbId);
     var cacheKey = isSeries ? 's:' + item.tvdbId : 'm:' + item.tmdbId;
-    var selectedSeason = null;
+    var seasonList = isSeries && Array.isArray(item.seasons) ? item.seasons.filter(function (s) { return s.seasonNumber > 0; }) : [];
+    var selectedSeason = isSeries ? (seasonList.length ? seasonList[0].seasonNumber : null) : null;
     var seriesId = null;
     var addedId = null;
     var newlyAdded = false;
     var grabbed = false;
-    var seasonList = [];
+    var loadGen = 0;
+    var activeClock = null;
 
     onCloseCleanup = function () {
       if (addedId && newlyAdded && !grabbed) {
@@ -451,28 +458,43 @@
     var controls = el('div', null, head);
     var scroll = el('div', null, box, 'rp-scroll');
 
-    function ensureSeries() {
+    function ensureSeries(current) {
       if (seriesId && seasonList.length) return Promise.resolve();
       return api('Series', { TvdbId: item.tvdbId }).then(function (added) {
         seriesId = added.id;
         addedId = added.id;
         newlyAdded = newlyAdded || Boolean(added.newlyAdded);
-        return api('Seasons?seriesId=' + seriesId).then(function (seasons) {
+        if (dialog !== current && newlyAdded && !grabbed) {
+          api('Abandon', { Id: added.id, IsSeries: true, DeleteIfNew: true }).catch(function () {});
+          return Promise.reject(new Error('closed'));
+        }
+        var gotSeasons = Array.isArray(added.seasons) && added.seasons.length
+          ? Promise.resolve(added.seasons)
+          : api('Seasons?seriesId=' + seriesId);
+        return gotSeasons.then(function (seasons) {
           seasonList = (seasons || []).filter(function (s) { return s.seasonNumber > 0; });
           if (selectedSeason === null) {
             selectedSeason = seasonList.length ? seasonList[0].seasonNumber : -1;
           }
-          renderSeasonBar();
+          if (dialog === current) renderSeasonBar();
         });
       });
     }
-    function search() {
+    function search(current) {
       if (!isSeries) {
         if (!pending[cacheKey]) {
-          var request = api('Movies', { TmdbId: item.tmdbId }).then(function (added) {
+          var request = Promise.all([
+            loadPrefs(),
+            api('Movies', { TmdbId: item.tmdbId })
+          ]).then(function (res) {
+            var added = res[1];
             addedId = added.id;
             newlyAdded = newlyAdded || Boolean(added.newlyAdded);
-            return loadPrefs().then(function () { return api('Releases?movieId=' + added.id); });
+            if (dialog !== current && newlyAdded && !grabbed) {
+              api('Abandon', { Id: added.id, IsSeries: false, DeleteIfNew: true }).catch(function () {});
+              return Promise.reject(new Error('closed'));
+            }
+            return api('Releases?movieId=' + added.id);
           }).then(function (releases) {
             cache[cacheKey] = { at: Date.now(), items: releases.map(function (r) { return { release: r, info: describe(r) }; }) };
           });
@@ -482,7 +504,7 @@
         return pending[cacheKey];
       }
       var holder = { at: Date.now(), done: null };
-      holder.done = ensureSeries().then(function () {
+      holder.done = ensureSeries(current).then(function () {
         var key = cacheKey + ':' + selectedSeason;
         if (cache[key] && Date.now() - cache[key].at < 20 * 60000) return;
         if (!pending[key]) {
@@ -500,23 +522,27 @@
       return holder;
     }
     function load() {
+      var mine = ++loadGen;
+      clearInterval(activeClock);
       controls.textContent = '';
       scroll.textContent = '';
       for (var k = 0; k < 5; k++) el('div', null, scroll, 'rp-skel-row');
       if (isSeries) renderSeasonBar();
-      var current = dialog, running = search();
+      var current = dialog, running = search(current);
       function elapsed() {
+        if (mine !== loadGen || dialog !== current) return;
         status.textContent = t('asking') + ' ' + Math.round((Date.now() - running.at) / 1000) + ' ' + t('seconds');
       }
       elapsed();
-      var clock = setInterval(elapsed, 1000);
-      timers.push(clock);
+      activeClock = setInterval(elapsed, 1000);
+      timers.push(activeClock);
       running.done.then(function () {
-        clearInterval(clock);
-        if (dialog === current) show();
+        if (mine !== loadGen || dialog !== current) return;
+        clearInterval(activeClock);
+        show();
       }).catch(function (e) {
-        clearInterval(clock);
-        if (dialog !== current) return;
+        if (mine !== loadGen || dialog !== current) return;
+        clearInterval(activeClock);
         status.textContent = e.message;
         if (!isSeries) radarrWarnings(scroll);
         button(t('again'), scroll, load, 'button-submit block rp-choose');
@@ -528,7 +554,11 @@
       grabbed = true;
       var line = head.querySelector('.rp-watch') || el('div', null, head, 'rp-watch');
       line.setAttribute('role', 'status');
-      line.textContent = t('watching');
+      var msg = line.querySelector('.rp-watch-msg') || el('span', '', line, 'rp-watch-msg');
+      msg.textContent = t('watching');
+      if (!line.querySelector('.rp-view-requests')) {
+        button(t('view'), line, function () { close(); location.hash = VIEW; }, 'rp-view-requests');
+      }
       var started = Date.now();
       clearInterval(watching);
       watching = setInterval(function () {
@@ -538,19 +568,21 @@
             return isSeries ? m.isSeries && m.tvdbId === item.tvdbId : !m.isSeries && m.tmdbId === item.tmdbId;
           })[0];
           if (!found || !line.isConnected) return;
-          line.textContent = t(found.state === 'sent' ? 'sentState' : found.state)
+          msg.textContent = t(found.state === 'sent' ? 'sentState' : found.state)
             + (typeof found.progress === 'number' ? ' · ' + found.progress + '%' : '') + (found.detail ? ' · ' + found.detail : '');
-          if (['downloadFailed', 'attention', 'lost'].indexOf(found.state) >= 0) {
-            line.style.color = 'var(--bad)';
-            button(t('next'), line, function () { line.remove(); delete cache[cacheKey]; load(); }, 'button-submit rp-next', 'skip_next');
+          if (found.state === 'downloaded') {
+            msg.style.color = 'var(--ok)';
+            clearInterval(watching);
+          } else if (['downloadFailed', 'attention', 'lost'].indexOf(found.state) >= 0) {
+            msg.style.color = 'var(--bad)';
+            if (!line.querySelector('.rp-next')) {
+              button(t('next'), line, function () { line.remove(); delete cache[cacheKey]; load(); }, 'button-submit rp-next', 'skip_next');
+            }
             clearInterval(watching);
           }
         }).catch(function () {});
       }, 5000);
       timers.push(watching);
-      if (!head.querySelector('.rp-view-requests')) {
-        button(t('view'), head, function () { close(); location.hash = VIEW; }, 'rp-view-requests');
-      }
     }
     function renderSeasonBar() {
       seasonWrap.textContent = '';
@@ -582,32 +614,42 @@
       renderSeasonBar();
       if (!items.length) button(t('again'), scroll, load, 'button-submit block rp-choose');
       else {
-        if (!isSeries) radarrWarnings(controls);
-        releaseList(controls, scroll, status, items, load, watch, isSeries);
+        releaseList(controls, scroll, status, items, load, watch, isSeries, function () { grabbed = true; }, function () { grabbed = false; });
+        if (!isSeries) radarrWarnings(scroll, true);
       }
     }
 
-    if (!isSeries && cache[cacheKey] && Date.now() - cache[cacheKey].at < 20 * 60000) {
+    var initialKey = isSeries && selectedSeason !== null ? cacheKey + ':' + selectedSeason : cacheKey;
+    if (cache[initialKey] && Date.now() - cache[initialKey].at < 20 * 60000) {
       show();
     } else {
       load();
     }
   }
 
-  function radarrWarnings(parent) {
+  function radarrWarnings(parent, prepend) {
     api('Health').then(function (problems) {
       var serious = (problems || []).filter(function (p) { return p.type === 'error' || p.type === 'warning'; });
       if (!serious.length || !parent.isConnected) return;
-      var note = el('details', null, parent, 'ui-note rp-health');
+      var note = el('details', null, undefined, 'ui-note rp-health');
       var heading = el('summary', t('radarrWarns') + ' (' + serious.length + ')', note, 'ui-dot');
       heading.style.setProperty('--tone', 'var(--warn)');
       serious.forEach(function (p) { el('div', p.message, note); });
+      if (prepend && parent.firstChild) parent.insertBefore(note, parent.firstChild);
+      else parent.appendChild(note);
     }).catch(function () {});
   }
 
-  function releaseList(controls, scroll, status, items, reload, watch, isSeries) {
+  function releaseList(controls, scroll, status, items, reload, watch, isSeries, onGrabStart, onGrabFail) {
     var defaults = { fr: false, multi: false, r1080: false, r720: false, r2160: false, usenet: false, torrent: false, packs: false, hideJunk: true, accepted: false, max: 0, sort: 'best' };
-    var f = Object.assign({}, defaults, stored('releasePickerFiltersV2', {}));
+    var saved = stored('releasePickerFiltersV2', {});
+    var f = Object.assign({}, defaults, {
+      sort: saved.sort || defaults.sort,
+      hideJunk: saved.hideJunk !== undefined ? saved.hideJunk : defaults.hideJunk,
+      accepted: Boolean(saved.accepted),
+      usenet: Boolean(saved.usenet),
+      torrent: Boolean(saved.torrent)
+    });
     var text = '', shown = 25;
     var bar = el('div', null, controls, 'rp-bar');
     var tools = el('div', null, controls, 'rp-bar');
@@ -719,7 +761,7 @@
           var position = scroll.scrollTop;
           draw();
           scroll.scrollTop = position;
-        }, watch, isSeries);
+        }, watch, isSeries, onGrabStart, onGrabFail);
       });
       if (list.length) el('div', t('healthNote'), scroll, 'rp-foot');
       if (!list.length) {
@@ -745,7 +787,7 @@
   function badge(parent, text, accent) {
     el('span', text, parent, 'ui-badge' + (accent ? ' accent' : ''));
   }
-  function releaseRow(row, status, item, best, redraw, watch, isSeries) {
+  function releaseRow(row, status, item, best, redraw, watch, isSeries, onGrabStart, onGrabFail) {
     var r = item.release, d = item.info;
     if (best) row.classList.add('rp-best');
     var main = el('div', null, row, 'rp-main');
@@ -763,8 +805,11 @@
         badge(line, s + eps);
       }
     }
-    if (d.french === 2) badge(line, 'FR');
-    if (d.multi) badge(line, 'MULTi');
+    if (d.french === 2 && d.multi) badge(line, 'MULTi · FR');
+    else {
+      if (d.french === 2) badge(line, 'FR');
+      if (d.multi) badge(line, 'MULTi');
+    }
     if (d.subtitled) badge(line, 'VOSTFR');
     if (!d.french && !d.subtitled && !d.multi) (r.languages || []).slice(0, 2).forEach(function (l) { badge(line, l.name); });
     if (d.junk) badge(line, d.junk);
@@ -805,12 +850,18 @@
         b.querySelector('.ui-label').textContent = t('confirm');
         b.title = t('confirm');
         b.classList.add('rp-armed');
+        var glyph = b.querySelector('.material-icons');
+        if (glyph) glyph.className = 'material-icons warning';
         return;
       }
       item.pending = true;
       item.armed = false;
       item.error = '';
-      redraw();
+      if (onGrabStart) onGrabStart();
+      b.disabled = true;
+      b.querySelector('.ui-label').textContent = t('sending');
+      var g = b.querySelector('.material-icons');
+      if (g) g.className = 'material-icons hourglass_empty';
       api(isSeries ? 'SeriesGrab' : 'Grab', { Guid: r.guid, IndexerId: r.indexerId }).then(function () {
         item.sent = true;
         status.textContent = t('sentTo') + ': ' + r.title;
@@ -822,6 +873,7 @@
           item.sent = true;
           item.error = t('unsure');
         } else {
+          if (onGrabFail) onGrabFail();
           item.error = (/answered 404/.test(e.message) ? t('expired') + ' ' : '') + e.message;
         }
       }).then(function () {
@@ -1221,6 +1273,15 @@
       return { key: pair[0], btn: b };
     });
 
+    function skelCard() {
+      var c = el('div', null, row, 'card portraitCard rp-card-skel');
+      var box = el('div', null, c, 'cardBox cardBox-bottompadded');
+      var sc = el('div', null, box, 'cardScalable');
+      el('div', null, sc, 'cardPadder cardPadder-portrait');
+      el('div', null, sc, 'cardImageContainer coveredImage cardContent defaultCardBackground');
+      el('div', null, box, 'cardText cardTextCentered');
+    }
+
     function drawCards() {
       row.textContent = '';
       var waiting = (mode === 'films' && !filmsLoaded)
@@ -1228,12 +1289,12 @@
         || (mode === 'all' && !filmsLoaded && !seriesLoaded);
       if (waiting) {
         status.textContent = t('searching');
-        for (var k = 0; k < 6; k++) el('div', null, row, 'rp-card-skel');
+        for (var k = 0; k < 6; k++) skelCard();
         return;
       }
       var items = mode === 'films' ? films
         : mode === 'series' ? series
-        : films.slice(0, 8).concat(series.slice(0, 8));
+        : films.slice(0, 6).concat(series.slice(0, 6));
       var counts = [];
       if (filmsLoaded && films.length) counts.push(films.length + ' ' + t('films').toLowerCase());
       if (seriesLoaded && series.length) counts.push(series.length + ' ' + t('series').toLowerCase());
@@ -1246,7 +1307,7 @@
         var stillLoadingOther = mode === 'all' && (!filmsLoaded || !seriesLoaded);
         if (stillLoadingOther) {
           status.textContent = t('searching');
-          for (var s = 0; s < 4; s++) el('div', null, row, 'rp-card-skel');
+          for (var s = 0; s < 4; s++) skelCard();
           return;
         }
         status.textContent = filmErr || t(mode === 'films' ? 'noMovies' : 'noResults');
@@ -1365,7 +1426,7 @@
       if (firstLocal && shownRow.node.nextElementSibling !== firstLocal) {
         page.insertBefore(shownRow.node, firstLocal);
       }
-    } else if (Date.now() - since >= 800) {
+    } else if (Date.now() - since >= 100) {
       clearRow();
       renderRow(page, query);
     }
