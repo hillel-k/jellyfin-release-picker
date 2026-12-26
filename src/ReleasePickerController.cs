@@ -113,11 +113,12 @@ public class ReleasePickerController : ControllerBase
                 continue;
             }
 
+            var poster = item["remotePoster"]?.ToString() ?? WebPoster(item);
             var slim = new JsonObject
             {
                 ["title"] = item["title"]?.DeepClone(),
                 ["year"] = item["year"]?.DeepClone(),
-                ["remotePoster"] = (item["remotePoster"] ?? WebPoster(item)) is string p ? JsonValue.Create(p) : null,
+                ["remotePoster"] = poster is not null ? JsonValue.Create(poster) : null,
                 ["overview"] = item["overview"]?.DeepClone()
             };
             if (isSeries)
