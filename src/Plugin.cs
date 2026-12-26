@@ -11,6 +11,10 @@ public class PluginConfiguration : BasePluginConfiguration
     public string ApiKey { get; set; } = string.Empty;
     public int QualityProfileId { get; set; }
     public string RootFolderPath { get; set; } = string.Empty;
+    public string SonarrUrl { get; set; } = string.Empty;
+    public string SonarrApiKey { get; set; } = string.Empty;
+    public int SonarrQualityProfileId { get; set; }
+    public string SonarrRootFolderPath { get; set; } = string.Empty;
     // Ranking: how long the Usenet provider keeps posts, the fewest seeders worth trusting, and which protocol wins a tie.
     public int RetentionDays { get; set; } = 3000;
     public int MinSeeders { get; set; } = 5;

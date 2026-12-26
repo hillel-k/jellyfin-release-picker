@@ -10,6 +10,8 @@ namespace Jellyfin.Plugin.ReleasePicker;
 
 public record AddRequest(int TmdbId);
 
+public record AddSeriesRequest(int TvdbId);
+
 public record GrabRequest(string Guid, int IndexerId);
 
 public record DismissRequest(int MovieId);
@@ -50,13 +52,24 @@ public class ReleasePickerController : ControllerBase
         ["rootFolders"] = await Radarr(HttpMethod.Get, "rootfolder")
     });
 
+    [HttpGet("SonarrOptions")]
+    public Task<ActionResult> SonarrOptions() => Run(async () => new JsonObject
+    {
+        ["profiles"] = await Sonarr(HttpMethod.Get, "qualityprofile"),
+        ["rootFolders"] = await Sonarr(HttpMethod.Get, "rootfolder")
+    });
+
+    private static bool HasSonarr =>
+        !string.IsNullOrWhiteSpace(Config.SonarrUrl) && !string.IsNullOrWhiteSpace(Config.SonarrApiKey);
+
     [HttpGet("Preferences")]
     public ActionResult Preferences() => Ok(new
     {
         retentionDays = Math.Max(0, Config.RetentionDays),
         minSeeders = Math.Max(0, Config.MinSeeders),
         preferUsenet = Config.PreferUsenet,
-        preferFresh = Config.PreferFresh
+        preferFresh = Config.PreferFresh,
+        sonarrConfigured = HasSonarr
     });
 
     [HttpGet("Search")]
@@ -67,6 +80,20 @@ public class ReleasePickerController : ControllerBase
         return string.IsNullOrWhiteSpace(text)
             ? Task.FromResult<ActionResult>(BadRequest(new { error = "Give a movie title in ?term=" }))
             : Run(() => Radarr(HttpMethod.Get, "movie/lookup?term=" + Uri.EscapeDataString(text)));
+    }
+
+    [HttpGet("SeriesSearch")]
+    public Task<ActionResult> SeriesSearch([FromQuery] string? term, [FromQuery] string? q, [FromQuery] string? query)
+    {
+        var text = term ?? q ?? query;
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return Task.FromResult<ActionResult>(BadRequest(new { error = "Give a series title in ?term=" }));
+        }
+
+        return !HasSonarr
+            ? Task.FromResult<ActionResult>(Content("[]", "application/json"))
+            : Run(() => Sonarr(HttpMethod.Get, "series/lookup?term=" + Uri.EscapeDataString(text)));
     }
 
     [HttpPost("Movies")]
@@ -108,21 +135,105 @@ public class ReleasePickerController : ControllerBase
     [HttpGet("Releases")]
     public Task<ActionResult> Releases([FromQuery] int movieId) => Run(async () =>
     {
-        // Only what the picker shows: Radarr's download links can carry indexer API keys.
-        string[] keep = ["guid", "indexerId", "title", "size", "indexer", "protocol", "seeders", "age", "ageHours",
-            "customFormatScore", "languages", "quality", "rejected", "rejections"];
-        var result = new JsonArray();
         var releases = (await Radarr(HttpMethod.Get, $"release?movieId={movieId}"))!.AsArray();
         var health = await PastOutcomes(movieId);
+        return SlimReleases(releases, health);
+    });
+
+    [HttpPost("Series")]
+    public Task<ActionResult> AddSeries([FromBody] AddSeriesRequest request) =>
+        request.TvdbId <= 0
+            ? Task.FromResult<ActionResult>(BadRequest(new { error = "Invalid TVDB id." }))
+            : Run(async () =>
+    {
+        var existing = (await Sonarr(HttpMethod.Get, $"series?tvdbId={request.TvdbId}"))?.AsArray();
+        if (existing is { Count: > 0 })
+        {
+            var id = existing[0]!["id"]!.GetValue<int>();
+            await Sonarr(HttpMethod.Put, "series/editor", new JsonObject
+            {
+                ["seriesIds"] = new JsonArray(id),
+                ["tags"] = new JsonArray(await TagId(true) ?? await CreateTag(true)),
+                ["applyTags"] = "add"
+            });
+            return new JsonObject { ["id"] = id };
+        }
+
+        if (Config.SonarrQualityProfileId <= 0 || string.IsNullOrEmpty(Config.SonarrRootFolderPath))
+        {
+            throw new RadarrException("Choose a Sonarr quality profile and root folder in the settings first.");
+        }
+
+        var lookup = (await Sonarr(HttpMethod.Get, $"series/lookup?term=tvdb:{request.TvdbId}"))!.AsArray();
+        var series = lookup.FirstOrDefault()?.AsObject()
+            ?? throw new RadarrException("Series not found in Sonarr.");
+        series["qualityProfileId"] = Config.SonarrQualityProfileId;
+        series["rootFolderPath"] = Config.SonarrRootFolderPath;
+        series["seasonFolder"] = true;
+        series["monitored"] = false;
+        series["addOptions"] = new JsonObject
+        {
+            ["searchForMissingEpisodes"] = false,
+            ["searchForCutoffUnmetEpisodes"] = false
+        };
+        series["tags"] = new JsonArray(await TagId(true) ?? await CreateTag(true));
+        var added = await Sonarr(HttpMethod.Post, "series", series);
+        return new JsonObject { ["id"] = added!["id"]!.GetValue<int>() };
+    });
+
+    [HttpGet("Seasons")]
+    public Task<ActionResult> Seasons([FromQuery] int seriesId) =>
+        seriesId <= 0
+            ? Task.FromResult<ActionResult>(BadRequest(new { error = "Invalid series id." }))
+            : Run(async () =>
+    {
+        var series = await Sonarr(HttpMethod.Get, $"series/{seriesId}");
+        return series?["seasons"]?.DeepClone() ?? new JsonArray();
+    });
+
+    [HttpGet("SeriesReleases")]
+    public Task<ActionResult> SeriesReleases([FromQuery] int seriesId, [FromQuery] int seasonNumber = -1) =>
+        seriesId <= 0
+            ? Task.FromResult<ActionResult>(BadRequest(new { error = "Invalid series id." }))
+            : Run(async () =>
+    {
+        var query = seasonNumber >= 0
+            ? $"release?seriesId={seriesId}&seasonNumber={seasonNumber}"
+            : $"release?seriesId={seriesId}";
+        var releases = (await Sonarr(HttpMethod.Get, query))!.AsArray();
+        var health = await PastOutcomes(seriesId, true);
+        return SlimReleases(releases, health);
+    });
+
+    [HttpPost("SeriesGrab")]
+    public Task<ActionResult> SeriesGrab([FromBody] GrabRequest request) => Run(async () =>
+    {
+        await Sonarr(HttpMethod.Post, "release", new JsonObject
+        {
+            ["guid"] = request.Guid,
+            ["indexerId"] = request.IndexerId
+        });
+        return new JsonObject { ["ok"] = true };
+    });
+
+    private static JsonArray SlimReleases(JsonArray releases, Outcomes health)
+    {
+        // Only what the picker shows: download links can carry indexer API keys.
+        string[] keep = ["guid", "indexerId", "title", "size", "indexer", "protocol", "seeders", "age", "ageHours",
+            "customFormatScore", "languages", "quality", "rejected", "rejections", "fullSeason", "seasonNumber", "episodeNumbers"];
+        var result = new JsonArray();
         foreach (var release in releases)
         {
             var slim = new JsonObject();
             foreach (var key in keep)
             {
-                slim[key] = release![key]?.DeepClone();
+                if (release![key] is JsonNode val)
+                {
+                    slim[key] = val.DeepClone();
+                }
             }
 
-            // What is already known to have gone wrong. Radarr cannot tell whether a posting is complete.
+            // What is already known to have gone wrong. Radarr/Sonarr cannot tell whether a posting is complete.
             var indexer = release!["indexer"]?.ToString() ?? string.Empty;
             var record = health.Indexers.GetValueOrDefault(indexer);
             slim["failedBefore"] = health.Failed.Contains(Normalize(release["title"]?.ToString()));
@@ -133,7 +244,7 @@ public class ReleasePickerController : ControllerBase
         }
 
         return result;
-    });
+    }
 
     /// <summary>Takes a movie off the Requests list. Removes only the tag: no files, no movie.</summary>
     [HttpPost("Dismiss")]
@@ -394,8 +505,8 @@ public class ReleasePickerController : ControllerBase
         return found;
     }
 
-    internal static async Task<List<JsonNode>> RecentHistory() =>
-        (await Radarr(HttpMethod.Get, "history?page=1&pageSize=1000&sortKey=date&sortDirection=descending"))!["records"]!
+    internal static async Task<List<JsonNode>> RecentHistory(bool sonarr = false) =>
+        (await ArrCall(sonarr, HttpMethod.Get, "history?page=1&pageSize=1000&sortKey=date&sortDirection=descending"))!["records"]!
             .AsArray().Select(r => r!).OrderByDescending(r => r["date"]?.ToString(), StringComparer.Ordinal).ToList();
 
     internal static string Normalize(string? title) =>
@@ -403,8 +514,8 @@ public class ReleasePickerController : ControllerBase
 
     internal sealed record Outcomes(HashSet<string> Failed, Dictionary<string, (int Failed, int Total)> Indexers, int Runtime);
 
-    /// <summary>Failed and blocklisted release names, each indexer's record, and the film's length.</summary>
-    internal static async Task<Outcomes> PastOutcomes(int movieId)
+    /// <summary>Failed and blocklisted release names, each indexer's record, and the item's runtime.</summary>
+    internal static async Task<Outcomes> PastOutcomes(int itemId, bool sonarr = false)
     {
         var failed = new HashSet<string>(StringComparer.Ordinal);
         var indexers = new Dictionary<string, (int Failed, int Total)>(StringComparer.Ordinal);
@@ -412,7 +523,7 @@ public class ReleasePickerController : ControllerBase
         // Health hints are extras: the release list must still show if one of these calls fails.
         try
         {
-            var history = await RecentHistory();
+            var history = await RecentHistory(sonarr);
             var broken = history.Where(r => r["eventType"]?.ToString() == "downloadFailed").ToList();
             failed.UnionWith(broken.Select(r => Normalize(r["sourceTitle"]?.ToString())));
             var brokenJobs = broken.Select(r => r["downloadId"]?.ToString()).Where(d => !string.IsNullOrEmpty(d)).ToHashSet();
@@ -425,10 +536,21 @@ public class ReleasePickerController : ControllerBase
                 }
             }
 
-            runtime = (await Radarr(HttpMethod.Get, $"movie/{movieId}"))?["runtime"]?.GetValue<int>() ?? 0;
-            foreach (var entry in (await Radarr(HttpMethod.Get, $"blocklist/movie?movieId={movieId}"))!.AsArray())
+            var endpoint = sonarr ? $"series/{itemId}" : $"movie/{itemId}";
+            runtime = (await ArrCall(sonarr, HttpMethod.Get, endpoint))?["runtime"]?.GetValue<int>() ?? 0;
+            var blocklistEndpoint = sonarr ? $"blocklist?page=1&pageSize=200" : $"blocklist/movie?movieId={itemId}";
+            var blocklistNode = await ArrCall(sonarr, HttpMethod.Get, blocklistEndpoint);
+            var entries = sonarr ? blocklistNode?["records"]?.AsArray() : blocklistNode?.AsArray();
+            if (entries is not null)
             {
-                failed.Add(Normalize(entry!["sourceTitle"]?.ToString()));
+                foreach (var entry in entries)
+                {
+                    if (sonarr && entry?["seriesId"]?.GetValue<int>() != itemId)
+                    {
+                        continue;
+                    }
+                    failed.Add(Normalize(entry!["sourceTitle"]?.ToString()));
+                }
             }
         }
         catch (Exception e) when (e is RadarrException or HttpRequestException or TaskCanceledException or JsonException or InvalidOperationException)
@@ -684,11 +806,11 @@ public class ReleasePickerController : ControllerBase
 
     private const string TagLabel = "release-picker";
 
-    internal static async Task<int?> TagId() => (await Radarr(HttpMethod.Get, "tag"))!.AsArray()
+    internal static async Task<int?> TagId(bool sonarr = false) => (await ArrCall(sonarr, HttpMethod.Get, "tag"))!.AsArray()
         .FirstOrDefault(t => t!["label"]?.ToString() == TagLabel)?["id"]?.GetValue<int>();
 
-    private static async Task<int> CreateTag() =>
-        (await Radarr(HttpMethod.Post, "tag", new JsonObject { ["label"] = TagLabel }))!["id"]!.GetValue<int>();
+    private static async Task<int> CreateTag(bool sonarr = false) =>
+        (await ArrCall(sonarr, HttpMethod.Post, "tag", new JsonObject { ["label"] = TagLabel }))!["id"]!.GetValue<int>();
 
     private async Task<ActionResult> Run(Func<Task<JsonNode?>> action)
     {
@@ -717,17 +839,26 @@ public class ReleasePickerController : ControllerBase
         return result;
     }
 
-    internal static async Task<JsonNode?> Radarr(HttpMethod method, string path, JsonNode? body = null)
+    internal static Task<JsonNode?> Radarr(HttpMethod method, string path, JsonNode? body = null) =>
+        ArrCall(false, method, path, body);
+
+    internal static Task<JsonNode?> Sonarr(HttpMethod method, string path, JsonNode? body = null) =>
+        ArrCall(true, method, path, body);
+
+    private static async Task<JsonNode?> ArrCall(bool sonarr, HttpMethod method, string path, JsonNode? body = null)
     {
-        if (!Uri.TryCreate(Config.RadarrUrl.TrimEnd('/') + "/api/v3/" + path, UriKind.Absolute, out var uri)
+        var baseUrl = sonarr ? Config.SonarrUrl : Config.RadarrUrl;
+        var apiKey = sonarr ? Config.SonarrApiKey : Config.ApiKey;
+        var name = sonarr ? "Sonarr" : "Radarr";
+        if (!Uri.TryCreate(baseUrl.TrimEnd('/') + "/api/v3/" + path, UriKind.Absolute, out var uri)
             || (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps)
-            || string.IsNullOrWhiteSpace(Config.ApiKey))
+            || string.IsNullOrWhiteSpace(apiKey))
         {
-            throw new RadarrException("Set the Radarr address and API key in the settings first.");
+            throw new RadarrException($"Set the {name} address and API key in the settings first.");
         }
 
         using var message = new HttpRequestMessage(method, uri);
-        message.Headers.Add("X-Api-Key", Config.ApiKey.Trim());
+        message.Headers.Add("X-Api-Key", apiKey.Trim());
         if (body is not null)
         {
             message.Content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json");
@@ -737,7 +868,7 @@ public class ReleasePickerController : ControllerBase
         var text = await response.Content.ReadAsStringAsync();
         if (!response.IsSuccessStatusCode)
         {
-            throw new RadarrException($"Radarr answered {(int)response.StatusCode}. {Detail(text)}");
+            throw new RadarrException($"{name} answered {(int)response.StatusCode}. {Detail(text)}");
         }
 
         return string.IsNullOrWhiteSpace(text) ? null : JsonNode.Parse(text);

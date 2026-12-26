@@ -12,6 +12,12 @@
       <button is="emby-button" type="button" class="raised block rp-connect"><span>Connect</span></button>
       <div class="selectContainer"><select is="emby-select" class="rp-profile" label="Quality profile"></select></div>
       <div class="selectContainer"><select is="emby-select" class="rp-root" label="Root folder"></select></div>
+      <h3 class="rp-section" style="margin:1.5em 0 .5em">Sonarr (Series, optional)</h3>
+      <div class="inputContainer"><input is="emby-input" class="rp-sonarr-url" type="url" label="Sonarr address (as Jellyfin reaches it)" placeholder="http://192.168.1.10:8989"></div>
+      <div class="inputContainer"><input is="emby-input" class="rp-sonarr-key" type="password" autocomplete="off" label="Sonarr API key"><div class="fieldDescription">In Sonarr: Settings, General, API Key.</div></div>
+      <button is="emby-button" type="button" class="raised block rp-sonarr-connect"><span>Connect Sonarr</span></button>
+      <div class="selectContainer"><select is="emby-select" class="rp-sonarr-profile" label="Sonarr quality profile"></select></div>
+      <div class="selectContainer"><select is="emby-select" class="rp-sonarr-root" label="Sonarr root folder"></select></div>
       <h3 class="rp-section" style="margin:1.5em 0 .5em">Ranking</h3>
       <div class="inputContainer"><input is="emby-input" class="rp-retention" type="number" min="0" label="Usenet retention (days)"><div class="fieldDescription">How long your Usenet provider keeps posts. Older posts rank last. 0 turns this off.</div></div>
       <div class="inputContainer"><input is="emby-input" class="rp-seeders" type="number" min="0" label="Minimum seeders"><div class="fieldDescription">Torrents with fewer seeders rank below healthy ones.</div></div>
@@ -97,6 +103,10 @@
         config.ApiKey = $('.rp-key').value.trim() || config.ApiKey || '';
         config.QualityProfileId = Number($('.rp-profile').value || config.QualityProfileId || 0);
         config.RootFolderPath = $('.rp-root').value || config.RootFolderPath || '';
+        config.SonarrUrl = $('.rp-sonarr-url').value.trim();
+        config.SonarrApiKey = $('.rp-sonarr-key').value.trim() || config.SonarrApiKey || '';
+        config.SonarrQualityProfileId = Number($('.rp-sonarr-profile').value || config.SonarrQualityProfileId || 0);
+        config.SonarrRootFolderPath = $('.rp-sonarr-root').value || config.SonarrRootFolderPath || '';
         config.RetentionDays = Math.max(0, parseInt($('.rp-retention').value, 10) || 0);
         config.MinSeeders = Math.max(0, parseInt($('.rp-seeders').value, 10) || 0);
         config.PreferUsenet = $('.rp-usenet').checked;
@@ -114,9 +124,18 @@
         });
       });
     }
+    function loadSonarrOptions() {
+      return ApiClient.getPluginConfiguration(id).then(function (config) {
+        return api('SonarrOptions').then(function (options) {
+          fill($('.rp-sonarr-profile'), options.profiles, 'id', 'name', config.SonarrQualityProfileId);
+          fill($('.rp-sonarr-root'), options.rootFolders, 'path', 'path', config.SonarrRootFolderPath);
+        });
+      });
+    }
     page.addEventListener('pageshow', function () {
       ApiClient.getPluginConfiguration(id).then(function (config) {
         $('.rp-url').value = config.RadarrUrl || '';
+        $('.rp-sonarr-url').value = config.SonarrUrl || '';
         $('.rp-retention').value = config.RetentionDays === undefined ? 3000 : config.RetentionDays;
         $('.rp-seeders').value = config.MinSeeders === undefined ? 5 : config.MinSeeders;
         $('.rp-usenet').checked = config.PreferUsenet !== false;
@@ -126,9 +145,12 @@
         // The saved key is never put back into the page.
         $('.rp-key').value = '';
         $('.rp-key').placeholder = config.ApiKey ? 'Saved. Leave blank to keep it.' : '';
+        $('.rp-sonarr-key').value = '';
+        $('.rp-sonarr-key').placeholder = config.SonarrApiKey ? 'Saved. Leave blank to keep it.' : '';
         var ready = config.RadarrUrl && config.ApiKey && config.QualityProfileId && config.RootFolderPath;
         $('.rp-settings').classList.toggle('hide', Boolean(ready));
         if (config.RadarrUrl && config.ApiKey) loadOptions().catch(function (e) { status(e.message); });
+        if (config.SonarrUrl && config.SonarrApiKey) loadSonarrOptions().catch(function () {});
       });
     });
     $('.rp-toggle').addEventListener('click', function () { $('.rp-settings').classList.toggle('hide'); });
@@ -137,10 +159,22 @@
       ApiClient.getPluginConfiguration(id).then(function (previous) {
         var before = JSON.parse(JSON.stringify(previous));
         return save().then(loadOptions)
-          .then(function () { status('Connected. Pick a profile and folder, then Save.'); })
+          .then(function () { status('Connected to Radarr. Pick a profile and folder, then Save.'); })
           .catch(function (e) {
             status(e.message);
             if (before.RadarrUrl && before.ApiKey) return ApiClient.updatePluginConfiguration(id, before);
+          });
+      });
+    });
+    $('.rp-sonarr-connect').addEventListener('click', function () {
+      status('Connecting to Sonarr…');
+      ApiClient.getPluginConfiguration(id).then(function (previous) {
+        var before = JSON.parse(JSON.stringify(previous));
+        return save().then(loadSonarrOptions)
+          .then(function () { status('Connected to Sonarr. Pick a profile and folder, then Save.'); })
+          .catch(function (e) {
+            status(e.message);
+            if (before.SonarrUrl && before.SonarrApiKey) return ApiClient.updatePluginConfiguration(id, before);
           });
       });
     });

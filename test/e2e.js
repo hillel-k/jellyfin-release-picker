@@ -26,11 +26,12 @@ async function ok(method, path, body) {
 // The release picker on Jellyfin's own search page, reached by typing like a user.
 async function searchPage(page) {
   const html = await (await fetch(base + '/web/')).text();
-  assert(/ReleasePicker\/search\.js\?v=1\.15\.1\.0/.test(html), 'versioned script must be injected into index.html');
+  assert(/ReleasePicker\/search\.js\?v=1\.16\.0\.0/.test(html), 'versioned script must be injected into index.html');
   const script = await fetch(base + '/ReleasePicker/search.js');
   assert.strictEqual(script.headers.get('cache-control'), 'no-cache');
   await page.evaluate(() => { location.hash = '#/search'; });
   await page.locator('#searchPage input').first().fill('Test Movie');
+  await page.locator('.rp-seg-btn[data-media="films"]').click();
   await page.locator('.rp-card').click();
   const dialog = page.locator('.rp-dialog');
   // The same movie was searched moments ago, so the cached list shows at once.
