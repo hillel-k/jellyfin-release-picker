@@ -156,7 +156,7 @@ public class ReleasePickerController : ControllerBase
     public Task<ActionResult> Add([FromBody] AddRequest request) =>
         request.TmdbId <= 0
             ? Task.FromResult<ActionResult>(BadRequest(new { error = "Invalid TMDB id." }))
-            : Run(() => EnsureMovie(request.TmdbId));
+            : Run(async () => (JsonNode?)await EnsureMovie(request.TmdbId));
 
     private static async Task<JsonObject> EnsureMovie(int tmdbId)
     {
@@ -203,7 +203,7 @@ public class ReleasePickerController : ControllerBase
     public Task<ActionResult> AddSeries([FromBody] AddSeriesRequest request) =>
         request.TvdbId <= 0
             ? Task.FromResult<ActionResult>(BadRequest(new { error = "Invalid TVDB id." }))
-            : Run(() => EnsureSeries(request.TvdbId));
+            : Run(async () => (JsonNode?)await EnsureSeries(request.TvdbId));
 
     private static async Task<JsonObject> EnsureSeries(int tvdbId)
     {
