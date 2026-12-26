@@ -17,6 +17,7 @@
     episodes: ['Episodes', 'Épisodes'], allEpisodes: ['All episodes', 'Tous les épisodes'],
     pickSeason: ['Choose a season to search releases', 'Choisissez une saison pour chercher les versions'],
     epCount: ['episodes', 'épisodes'], clearDone: ['Clear completed', 'Effacer terminés'],
+    autoGrab: ['Download best', 'Télécharger le meilleur'], picking: ['Picking best…', 'Sélection…'],
     noResults: ['No films or series found.', 'Aucun film ni série trouvé.'],
     sonarrMissing: ['Configure Sonarr in Release Picker settings to search series.', 'Configurez Sonarr dans les réglages de Release Picker pour chercher des séries.'],
     download: ['Download', 'Télécharger'], anyway: ['Download anyway', 'Télécharger quand même'],
@@ -261,10 +262,12 @@
     '.rp-seasons{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}',
     '.rp-seasons .rp-chip{height:30px;padding:0 10px;font-size:12px}',
     '.rp-season-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:10px;margin-top:14px}',
-    '.rp-season-card{display:flex;flex-direction:column;align-items:flex-start;gap:4px;padding:14px;border:1px solid var(--line);border-radius:10px;background:rgba(255,255,255,.03);color:var(--text);font:inherit;cursor:pointer;text-align:left;transition:background .15s,border-color .15s,transform .15s}',
-    '.rp-season-card:hover{background:rgba(0,164,220,.1);border-color:rgba(0,164,220,.55);transform:translateY(-2px)}',
+    '.rp-season-card{display:flex;flex-direction:column;align-items:flex-start;gap:6px;padding:14px;border:1px solid var(--line);border-radius:10px;background:rgba(255,255,255,.03);color:var(--text);font:inherit;cursor:pointer;text-align:left;transition:background .15s,border-color .15s,transform .15s}',
+    '.rp-season-card:hover{background:rgba(0,164,220,.08);border-color:rgba(0,164,220,.45);transform:translateY(-2px)}',
     '.rp-season-card strong{font-size:15px;font-weight:600}.rp-season-card span{font-size:12.5px;color:var(--muted)}',
     '.rp-season-card.done{border-color:rgba(76,195,138,.35)}',
+    '.rp-season-auto,.rp-card-auto{display:inline-flex;align-items:center;justify-content:center;gap:5px;width:100%;height:30px;margin-top:6px;padding:0 10px;border:1px solid rgba(0,164,220,.55);border-radius:7px;background:rgba(0,164,220,.16);color:#fff;font:inherit;font-size:12px;font-weight:600;cursor:pointer;transition:background .15s,border-color .15s}',
+    '.rp-season-auto:hover,.rp-card-auto:hover{background:#00a4dc;border-color:#00a4dc}.rp-season-auto:disabled,.rp-card-auto:disabled{opacity:.55;cursor:default}',
 
     /* Menu entry */
     '[data-problems]::after{content:attr(data-problems);background:#d9453d;color:#fff;border-radius:1em;padding:0 .4em;margin-left:.2em;font-size:.75em;line-height:1.5}',
@@ -670,11 +673,32 @@
           var st = s.statistics || {};
           var have = st.episodeFileCount || 0;
           var total = st.totalEpisodeCount || 0;
-          var card = el('button', null, grid, 'rp-season-card' + (total > 0 && have >= total ? ' done' : ''));
-          card.type = 'button';
-          el('strong', t('season') + ' ' + s.seasonNumber, card);
-          if (total > 0) el('span', have + ' / ' + total + ' ' + t('epCount'), card);
-          card.addEventListener('click', function () {
+          var scard = el('div', null, grid, 'rp-season-card' + (total > 0 && have >= total ? ' done' : ''));
+          scard.tabIndex = 0;
+          scard.setAttribute('role', 'button');
+          el('strong', t('season') + ' ' + s.seasonNumber, scard);
+          if (total > 0) el('span', have + ' / ' + total + ' ' + t('epCount'), scard);
+          var autoBtn = el('button', t('autoGrab'), scard, 'rp-season-auto');
+          autoBtn.type = 'button';
+          autoBtn.addEventListener('click', function (ev) {
+            ev.stopPropagation();
+            autoBtn.disabled = true;
+            autoBtn.textContent = t('picking');
+            grabbed = true;
+            status.textContent = t('asking');
+            api('AutoGrab', { TvdbId: item.tvdbId, IsSeries: true, SeasonNumber: s.seasonNumber }).then(function (res) {
+              autoBtn.textContent = t('sent');
+              status.textContent = t('sentTo') + ': ' + res.title;
+              if (onGrab) onGrab();
+              watch();
+            }).catch(function (e) {
+              grabbed = false;
+              autoBtn.disabled = false;
+              autoBtn.textContent = t('autoGrab');
+              status.textContent = e.message;
+            });
+          });
+          scard.addEventListener('click', function () {
             selectedSeason = s.seasonNumber;
             var key = cacheKey + ':' + selectedSeason;
             if (cache[key] && Date.now() - cache[key].at < 20 * 60000) show();
@@ -1352,9 +1376,10 @@
 
   function card(row, item, showType) {
     var isSeries = item._type === 'series';
-    var cardBtn = el('button', null, row, 'card portraitCard card-hoverable rp-card');
-    cardBtn.type = 'button';
-    cardBtn.style.cssText = 'background:none;border:0;color:inherit;font:inherit;cursor:pointer';
+    var cardBtn = el('div', null, row, 'card portraitCard card-hoverable rp-card');
+    cardBtn.tabIndex = 0;
+    cardBtn.setAttribute('role', 'button');
+    cardBtn.style.cssText = 'cursor:pointer';
     var box = el('div', null, cardBtn, 'cardBox cardBox-bottompadded');
     var scalable = el('div', null, box, 'cardScalable');
     el('div', null, scalable, 'cardPadder cardPadder-portrait');
@@ -1364,10 +1389,36 @@
     if (showType) el('span', t(isSeries ? 'serie' : 'film'), image, 'rp-card-pill' + (isSeries ? ' series' : ''));
     el('div', t('choose'), image, 'rp-card-cta');
     el('div', item.title, box, 'cardText cardTextCentered rp-card-title');
+    var seasons = isSeries && item.seasons ? item.seasons.filter(function (s) { return s.seasonNumber > 0; }) : [];
     var sub = isSeries
-      ? [item.year, item.seasons ? item.seasons.filter(function (s) { return s.seasonNumber > 0; }).length + ' ' + t('seasons') : '', item.id ? t('inSonarr') : ''].filter(Boolean).join(' · ')
+      ? [item.year, seasons.length ? seasons.length + ' ' + t('seasons') : '', item.id ? t('inSonarr') : ''].filter(Boolean).join(' · ')
       : [item.year, item.hasFile ? t('inRadarr') : ''].filter(Boolean).join(' · ');
     el('div', sub, box, 'cardText cardText-secondary cardTextCentered');
+    var autoBtn = el('button', t('autoGrab'), box, 'rp-card-auto');
+    autoBtn.type = 'button';
+    autoBtn.addEventListener('click', function (ev) {
+      ev.stopPropagation();
+      if (isSeries && seasons.length > 1) {
+        open(item);
+        return;
+      }
+      autoBtn.disabled = true;
+      autoBtn.textContent = t('picking');
+      var payload = isSeries
+        ? { TvdbId: item.tvdbId, IsSeries: true, SeasonNumber: seasons.length ? seasons[0].seasonNumber : 1 }
+        : { TmdbId: item.tmdbId, IsSeries: false };
+      api('AutoGrab', payload).then(function (res) {
+        autoBtn.textContent = t('sent') + ' ✓';
+        autoBtn.title = res.title || '';
+        if (onGrab) onGrab();
+        failureCount();
+      }).catch(function (e) {
+        autoBtn.disabled = false;
+        autoBtn.textContent = t('autoGrab');
+        autoBtn.title = e.message;
+        open(item);
+      });
+    });
     cardBtn.addEventListener('click', function () { open(item); });
   }
   function renderRow(page, query) {

@@ -14,6 +14,8 @@ public record AddSeriesRequest(int TvdbId);
 
 public record GrabRequest(string Guid, int IndexerId);
 
+public record AutoGrabRequest(int TmdbId = 0, int TvdbId = 0, bool IsSeries = false, int SeasonNumber = 1);
+
 public record DismissRequest(int MovieId, bool IsSeries = false);
 
 public record AbandonRequest(int Id, bool IsSeries, bool DeleteIfNew);
@@ -154,9 +156,11 @@ public class ReleasePickerController : ControllerBase
     public Task<ActionResult> Add([FromBody] AddRequest request) =>
         request.TmdbId <= 0
             ? Task.FromResult<ActionResult>(BadRequest(new { error = "Invalid TMDB id." }))
-            : Run(async () =>
+            : Run(() => EnsureMovie(request.TmdbId));
+
+    private static async Task<JsonObject> EnsureMovie(int tmdbId)
     {
-        var existing = (await Radarr(HttpMethod.Get, $"movie?tmdbId={request.TmdbId}"))?.AsArray();
+        var existing = (await Radarr(HttpMethod.Get, $"movie?tmdbId={tmdbId}"))?.AsArray();
         if (existing is { Count: > 0 })
         {
             var id = existing[0]!["id"]!.GetValue<int>();
@@ -174,7 +178,7 @@ public class ReleasePickerController : ControllerBase
             throw new RadarrException("Choose a quality profile and root folder in the settings first.");
         }
 
-        var movie = (await Radarr(HttpMethod.Get, $"movie/lookup/tmdb?tmdbId={request.TmdbId}"))!.AsObject();
+        var movie = (await Radarr(HttpMethod.Get, $"movie/lookup/tmdb?tmdbId={tmdbId}"))!.AsObject();
         movie["qualityProfileId"] = Config.QualityProfileId;
         movie["rootFolderPath"] = Config.RootFolderPath;
         movie["minimumAvailability"] = "released";
@@ -184,7 +188,7 @@ public class ReleasePickerController : ControllerBase
         movie["tags"] = new JsonArray(await TagId() ?? await CreateTag());
         var added = await Radarr(HttpMethod.Post, "movie", movie);
         return new JsonObject { ["id"] = added!["id"]!.GetValue<int>(), ["newlyAdded"] = true };
-    });
+    }
 
     [HttpGet("Releases")]
     public Task<ActionResult> Releases([FromQuery] int movieId) => Run(async () =>
@@ -199,9 +203,11 @@ public class ReleasePickerController : ControllerBase
     public Task<ActionResult> AddSeries([FromBody] AddSeriesRequest request) =>
         request.TvdbId <= 0
             ? Task.FromResult<ActionResult>(BadRequest(new { error = "Invalid TVDB id." }))
-            : Run(async () =>
+            : Run(() => EnsureSeries(request.TvdbId));
+
+    private static async Task<JsonObject> EnsureSeries(int tvdbId)
     {
-        var existing = (await Sonarr(HttpMethod.Get, $"series?tvdbId={request.TvdbId}"))?.AsArray();
+        var existing = (await Sonarr(HttpMethod.Get, $"series?tvdbId={tvdbId}"))?.AsArray();
         if (existing is { Count: > 0 })
         {
             var id = existing[0]!["id"]!.GetValue<int>();
@@ -224,7 +230,7 @@ public class ReleasePickerController : ControllerBase
             throw new RadarrException("Choose a Sonarr quality profile and root folder in the settings first.");
         }
 
-        var lookup = (await Sonarr(HttpMethod.Get, $"series/lookup?term=tvdb:{request.TvdbId}"))!.AsArray();
+        var lookup = (await Sonarr(HttpMethod.Get, $"series/lookup?term=tvdb:{tvdbId}"))!.AsArray();
         var series = lookup.FirstOrDefault()?.AsObject()
             ?? throw new RadarrException("Series not found in Sonarr.");
         series["qualityProfileId"] = Config.SonarrQualityProfileId;
@@ -244,7 +250,85 @@ public class ReleasePickerController : ControllerBase
             ["newlyAdded"] = true,
             ["seasons"] = added["seasons"]?.DeepClone() ?? new JsonArray()
         };
-    });
+    }
+
+    /// <summary>1-click: adds the movie or series, runs Ranking.Pick(), and grabs the #1 release immediately.</summary>
+    [HttpPost("AutoGrab")]
+    public Task<ActionResult> AutoGrab([FromBody] AutoGrabRequest request)
+    {
+        if (request.IsSeries ? request.TvdbId <= 0 : request.TmdbId <= 0)
+        {
+            return Task.FromResult<ActionResult>(BadRequest(new { error = "Invalid media id." }));
+        }
+
+        return Run(async () =>
+        {
+            var ensured = request.IsSeries ? await EnsureSeries(request.TvdbId) : await EnsureMovie(request.TmdbId);
+            var id = ensured["id"]!.GetValue<int>();
+            var newlyAdded = ensured["newlyAdded"]?.GetValue<bool>() == true;
+
+            JsonArray releases;
+            Outcomes health;
+            if (request.IsSeries)
+            {
+                var query = request.SeasonNumber > 0
+                    ? $"release?seriesId={id}&seasonNumber={request.SeasonNumber}"
+                    : $"release?seriesId={id}";
+                var seriesTask = Sonarr(HttpMethod.Get, $"series/{id}");
+                var releasesTask = Sonarr(HttpMethod.Get, query);
+                var healthTask = PastOutcomes(id, true);
+                await Task.WhenAll(seriesTask, releasesTask, healthTask);
+                health = healthTask.Result;
+                var episodeCounts = new Dictionary<int, int>();
+                if (seriesTask.Result?["seasons"] is JsonArray seasons)
+                {
+                    foreach (var s in seasons)
+                    {
+                        var num = (int)Ranking.Num(s?["seasonNumber"]);
+                        var count = (int)Ranking.Num(s?["statistics"]?["totalEpisodeCount"]);
+                        if (num > 0 && count > 0)
+                        {
+                            episodeCounts[num] = count;
+                        }
+                    }
+                }
+                releases = SlimReleases(releasesTask.Result!.AsArray(), health, episodeCounts);
+            }
+            else
+            {
+                var releasesTask = Radarr(HttpMethod.Get, $"release?movieId={id}");
+                var healthTask = PastOutcomes(id);
+                await Task.WhenAll(releasesTask, healthTask);
+                health = healthTask.Result;
+                releases = SlimReleases(releasesTask.Result!.AsArray(), health);
+            }
+
+            var pick = Ranking.Pick(releases, health, Config);
+            if (pick is null)
+            {
+                if (newlyAdded)
+                {
+                    var ep = request.IsSeries ? $"series/{id}" : $"movie/{id}";
+                    await ArrCall(request.IsSeries, HttpMethod.Delete, $"{ep}?deleteFiles=false");
+                }
+                throw new RadarrException("No safe release found automatically. Try Choose release.");
+            }
+
+            await ArrCall(request.IsSeries, HttpMethod.Post, "release", new JsonObject
+            {
+                ["guid"] = Ranking.Text(pick["guid"]),
+                ["indexerId"] = (int)Ranking.Num(pick["indexerId"])
+            });
+
+            return new JsonObject
+            {
+                ["ok"] = true,
+                ["id"] = id,
+                ["title"] = Ranking.Text(pick["title"]),
+                ["protocol"] = Ranking.Text(pick["protocol"])
+            };
+        });
+    }
 
     [HttpGet("Seasons")]
     public Task<ActionResult> Seasons([FromQuery] int seriesId) =>
