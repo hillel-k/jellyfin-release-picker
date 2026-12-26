@@ -14,9 +14,11 @@ public record AddSeriesRequest(int TvdbId);
 
 public record GrabRequest(string Guid, int IndexerId);
 
-public record DismissRequest(int MovieId);
+public record DismissRequest(int MovieId, bool IsSeries = false);
 
-public record CancelRequest(int QueueId, bool Blocklist);
+public record AbandonRequest(int Id, bool IsSeries, bool DeleteIfNew);
+
+public record CancelRequest(int QueueId, bool Blocklist, bool IsSeries = false);
 
 public record MarkFailedRequest(int HistoryId);
 
@@ -112,7 +114,7 @@ public class ReleasePickerController : ControllerBase
                 ["tags"] = new JsonArray(await TagId() ?? await CreateTag()),
                 ["applyTags"] = "add"
             });
-            return new JsonObject { ["id"] = id };
+            return new JsonObject { ["id"] = id, ["newlyAdded"] = false };
         }
 
         if (Config.QualityProfileId <= 0 || string.IsNullOrEmpty(Config.RootFolderPath))
@@ -129,7 +131,7 @@ public class ReleasePickerController : ControllerBase
         movie["addOptions"] = new JsonObject { ["searchForMovie"] = false };
         movie["tags"] = new JsonArray(await TagId() ?? await CreateTag());
         var added = await Radarr(HttpMethod.Post, "movie", movie);
-        return new JsonObject { ["id"] = added!["id"]!.GetValue<int>() };
+        return new JsonObject { ["id"] = added!["id"]!.GetValue<int>(), ["newlyAdded"] = true };
     });
 
     [HttpGet("Releases")]
@@ -156,7 +158,7 @@ public class ReleasePickerController : ControllerBase
                 ["tags"] = new JsonArray(await TagId(true) ?? await CreateTag(true)),
                 ["applyTags"] = "add"
             });
-            return new JsonObject { ["id"] = id };
+            return new JsonObject { ["id"] = id, ["newlyAdded"] = false };
         }
 
         if (Config.SonarrQualityProfileId <= 0 || string.IsNullOrEmpty(Config.SonarrRootFolderPath))
@@ -178,7 +180,7 @@ public class ReleasePickerController : ControllerBase
         };
         series["tags"] = new JsonArray(await TagId(true) ?? await CreateTag(true));
         var added = await Sonarr(HttpMethod.Post, "series", series);
-        return new JsonObject { ["id"] = added!["id"]!.GetValue<int>() };
+        return new JsonObject { ["id"] = added!["id"]!.GetValue<int>(), ["newlyAdded"] = true };
     });
 
     [HttpGet("Seasons")]
@@ -281,18 +283,44 @@ public class ReleasePickerController : ControllerBase
         return result;
     }
 
-    /// <summary>Takes a movie off the Requests list. Removes only the tag: no files, no movie.</summary>
+    /// <summary>Cleans up a newly added movie or series if the user closed the picker without grabbing anything.</summary>
+    [HttpPost("Abandon")]
+    public Task<ActionResult> Abandon([FromBody] AbandonRequest request) =>
+        request.Id <= 0
+            ? Task.FromResult<ActionResult>(BadRequest(new { error = "Invalid id." }))
+            : Run(async () =>
+    {
+        if (request.DeleteIfNew)
+        {
+            var endpoint = request.IsSeries ? $"series/{request.Id}" : $"movie/{request.Id}";
+            var item = await ArrCall(request.IsSeries, HttpMethod.Get, endpoint);
+            var hasFile = request.IsSeries
+                ? (int)Ranking.Num(item?["statistics"]?["episodeFileCount"]) > 0
+                : item?["hasFile"]?.GetValue<bool>() == true;
+            var qParam = request.IsSeries ? $"seriesId={request.Id}" : $"movieId={request.Id}";
+            var queued = await ArrCall(request.IsSeries, HttpMethod.Get, $"queue/details?{qParam}") as JsonArray;
+            if (!hasFile && queued is not { Count: > 0 })
+            {
+                await ArrCall(request.IsSeries, HttpMethod.Delete, $"{endpoint}?deleteFiles=false");
+            }
+        }
+        return new JsonObject { ["ok"] = true };
+    });
+
+    /// <summary>Takes a movie or series off the Requests list. Removes only the tag: no files, no item.</summary>
     [HttpPost("Dismiss")]
     public Task<ActionResult> Dismiss([FromBody] DismissRequest request) =>
         request.MovieId <= 0
-            ? Task.FromResult<ActionResult>(BadRequest(new { error = "Invalid movie id." }))
+            ? Task.FromResult<ActionResult>(BadRequest(new { error = "Invalid id." }))
             : Run(async () =>
     {
-        if (await TagId() is int tag)
+        if (await TagId(request.IsSeries) is int tag)
         {
-            await Radarr(HttpMethod.Put, "movie/editor", new JsonObject
+            var editor = request.IsSeries ? "series/editor" : "movie/editor";
+            var idKey = request.IsSeries ? "seriesIds" : "movieIds";
+            await ArrCall(request.IsSeries, HttpMethod.Put, editor, new JsonObject
             {
-                ["movieIds"] = new JsonArray(request.MovieId),
+                [idKey] = new JsonArray(request.MovieId),
                 ["tags"] = new JsonArray(tag),
                 ["applyTags"] = "remove"
             });
@@ -316,46 +344,74 @@ public class ReleasePickerController : ControllerBase
     public Task<ActionResult> Queue([FromQuery] int movieId) =>
         Run(() => Radarr(HttpMethod.Get, $"queue/details?movieId={movieId}"));
 
-    /// <summary>Movies picked through this plugin (tagged in Radarr) and where each one stands.</summary>
+    /// <summary>Movies and series picked through this plugin (tagged in Radarr/Sonarr) and where each one stands.</summary>
     [HttpGet("Requests")]
     public Task<ActionResult> Requests() => Run(async () =>
     {
         var result = new JsonArray();
-        if (await TagId() is not int tag)
-        {
-            return result;
-        }
-
-        var movies = (await Radarr(HttpMethod.Get, "movie"))!.AsArray()
-            .Where(m => m!["tags"]?.AsArray().Any(t => t!.GetValue<int>() == tag) == true)
-            .OrderByDescending(m => m!["added"]?.ToString(), StringComparer.Ordinal);
-        var queue = (await Radarr(HttpMethod.Get, "queue/details"))!.AsArray();
-        var history = await RecentHistory();
         var seen = new HashSet<int>();
         var now = DateTimeOffset.UtcNow;
-        foreach (var movie in movies)
+
+        if (await TagId() is int radarrTag)
         {
-            var id = movie!["id"]!.GetValue<int>();
-            // A stuck old job must not be hidden by a newer one: problems first.
-            var item = queue.Where(q => q!["movieId"]?.GetValue<int>() == id)
+            await AppendRequests(result, false, radarrTag, seen, now);
+        }
+
+        if (HasSonarr)
+        {
+            try
+            {
+                if (await TagId(true) is int sonarrTag)
+                {
+                    await AppendRequests(result, true, sonarrTag, seen, now);
+                }
+            }
+            catch (Exception e) when (e is RadarrException or HttpRequestException or TaskCanceledException or JsonException)
+            {
+            }
+        }
+
+        Forget(seen);
+        return result;
+    });
+
+    private static async Task AppendRequests(JsonArray result, bool isSonarr, int tag, HashSet<int> seen, DateTimeOffset now)
+    {
+        var idKey = isSonarr ? "seriesId" : "movieId";
+        var entriesTask = ArrCall(isSonarr, HttpMethod.Get, isSonarr ? "series" : "movie");
+        var queueTask = ArrCall(isSonarr, HttpMethod.Get, "queue/details");
+        var historyTask = RecentHistory(isSonarr);
+        await Task.WhenAll(entriesTask, queueTask, historyTask);
+
+        var items = entriesTask.Result!.AsArray()
+            .Where(m => m!["tags"]?.AsArray().Any(t => t!.GetValue<int>() == tag) == true)
+            .OrderByDescending(m => m!["added"]?.ToString(), StringComparer.Ordinal);
+        var queue = queueTask.Result!.AsArray();
+        var history = historyTask.Result;
+
+        foreach (var media in items)
+        {
+            var id = media!["id"]!.GetValue<int>();
+            var item = queue.Where(q => q![idKey]?.GetValue<int>() == id)
                 .OrderBy(q => State(q, false) == "attention" ? 0 : 1)
                 .FirstOrDefault();
-            var hasFile = movie["hasFile"]?.GetValue<bool>() == true;
-            var latest = history.FirstOrDefault(r => r["movieId"]?.GetValue<int>() == id
+            var hasFile = isSonarr
+                ? Ranking.Num(media["statistics"]?["episodeFileCount"]) > 0
+                : media["hasFile"]?.GetValue<bool>() == true;
+            var latest = history.FirstOrDefault(r => r[idKey]?.GetValue<int>() == id
                 && r["eventType"]?.ToString() is "grabbed" or "downloadFailed" or "downloadFolderImported" or "downloadIgnored");
             var type = latest?["eventType"]?.ToString();
             var failure = item is null && type is "downloadFailed" or "downloadIgnored" ? latest : null;
             var state = failure is not null ? "downloadFailed" : State(item, hasFile);
             if (item is null && !hasFile && type == "grabbed")
             {
-                // Sent, but neither queued nor failed: new, or removed in the download client.
                 var recent = DateTimeOffset.TryParse(latest!["date"]?.ToString(), out var when)
                     && DateTimeOffset.UtcNow - when < TimeSpan.FromMinutes(10);
                 state = recent ? "sent" : "lost";
             }
 
             var size = item?["size"]?.GetValue<double>() ?? 0;
-            var grab = history.FirstOrDefault(r => r["movieId"]?.GetValue<int>() == id && r["eventType"]?.ToString() == "grabbed");
+            var grab = history.FirstOrDefault(r => r[idKey]?.GetValue<int>() == id && r["eventType"]?.ToString() == "grabbed");
             var progress = size > 0 ? (int)Math.Round(100 * (1 - ((item!["sizeleft"]?.GetValue<double>() ?? 0) / size))) : (int?)null;
             var release = (item?["title"] ?? latest?["sourceTitle"])?.ToString();
             var releaseKey = Normalize(release);
@@ -364,8 +420,9 @@ public class ReleasePickerController : ControllerBase
             if (item?["id"] is JsonNode queueNode && state == "downloading" && size > 0)
             {
                 var queueId = queueNode.GetValue<int>();
-                seen.Add(queueId);
-                var (measured, idle) = Observe(queueId, item!["sizeleft"]?.GetValue<double>() ?? 0, now);
+                var trackId = isSonarr ? -queueId : queueId;
+                seen.Add(trackId);
+                var (measured, idle) = Observe(trackId, item!["sizeleft"]?.GetValue<double>() ?? 0, now);
                 speed = measured;
                 if (idle >= StallAfter)
                 {
@@ -373,28 +430,27 @@ public class ReleasePickerController : ControllerBase
                     speed = 0;
                     if (!string.IsNullOrEmpty(releaseKey))
                     {
-                        Stalls[releaseKey] = (queueId, now - idle, progress ?? 0);
+                        Stalls[releaseKey] = (trackId, now - idle, progress ?? 0);
                     }
                 }
             }
 
-            // The same release sent more than once, and what is known about the earlier try.
             var sends = string.IsNullOrEmpty(releaseKey)
                 ? []
-                : history.Where(r => r["movieId"]?.GetValue<int>() == id && r["eventType"]?.ToString() == "grabbed"
+                : history.Where(r => r[idKey]?.GetValue<int>() == id && r["eventType"]?.ToString() == "grabbed"
                     && Normalize(r["sourceTitle"]?.ToString()) == releaseKey).ToList();
             var previous = sends.Count > 1 ? sends[1] : null;
             JsonNode? previousStall = null;
-            if (sends.Count > 1 && !string.IsNullOrEmpty(releaseKey) && Stalls.TryGetValue(releaseKey, out var stall) && stall.QueueId != (item?["id"]?.GetValue<int>() ?? -1))
+            var currentTrackId = item?["id"]?.GetValue<int>() is int qid ? (isSonarr ? -qid : qid) : -1;
+            if (sends.Count > 1 && !string.IsNullOrEmpty(releaseKey) && Stalls.TryGetValue(releaseKey, out var stall) && stall.QueueId != currentTrackId)
             {
                 previousStall = new JsonObject { ["at"] = stall.When.ToString("o"), ["progress"] = stall.Progress };
             }
 
-            // A failure Radarr gave no reason for: how soon after being sent it failed is the only clue left.
             double? failedAfter = null;
             if (failure is not null && When(failure) is DateTimeOffset failedAt)
             {
-                var sent = history.Where(r => r["movieId"]?.GetValue<int>() == id && r["eventType"]?.ToString() == "grabbed"
+                var sent = history.Where(r => r[idKey]?.GetValue<int>() == id && r["eventType"]?.ToString() == "grabbed"
                     && Normalize(r["sourceTitle"]?.ToString()) == Normalize(failure["sourceTitle"]?.ToString())
                     && When(r) is DateTimeOffset at && at <= failedAt).FirstOrDefault();
                 if (When(sent) is DateTimeOffset sentAt)
@@ -402,6 +458,7 @@ public class ReleasePickerController : ControllerBase
                     failedAfter = Math.Max(0, (failedAt - sentAt).TotalSeconds);
                 }
             }
+
             var statusMessage = item?["statusMessages"] is JsonArray messages
                 ? string.Join("; ", messages.SelectMany(m => m!["messages"]?.AsArray() ?? new JsonArray()).Select(m => m!.ToString()))
                 : null;
@@ -409,16 +466,20 @@ public class ReleasePickerController : ControllerBase
             {
                 statusMessage = null;
             }
+
             result.Add(new JsonObject
             {
-                ["movieId"] = id,
-                ["tmdbId"] = movie["tmdbId"]?.DeepClone(),
-                ["title"] = movie["title"]?.DeepClone(),
-                ["year"] = movie["year"]?.DeepClone(),
-                ["overview"] = movie["overview"]?.DeepClone(),
-                ["poster"] = await Poster(movie),
+                ["isSeries"] = isSonarr,
+                ["movieId"] = isSonarr ? 0 : id,
+                ["seriesId"] = isSonarr ? id : 0,
+                ["tmdbId"] = media["tmdbId"]?.DeepClone(),
+                ["tvdbId"] = media["tvdbId"]?.DeepClone(),
+                ["title"] = media["title"]?.DeepClone(),
+                ["year"] = media["year"]?.DeepClone(),
+                ["overview"] = media["overview"]?.DeepClone(),
+                ["poster"] = isSonarr ? WebPoster(media) : await Poster(media),
                 ["hasFile"] = hasFile,
-                ["monitored"] = movie["monitored"]?.DeepClone(),
+                ["monitored"] = media["monitored"]?.DeepClone(),
                 ["state"] = state,
                 ["queueId"] = item?["id"]?.DeepClone(),
                 ["grabHistoryId"] = grab?["id"]?.DeepClone(),
@@ -433,15 +494,11 @@ public class ReleasePickerController : ControllerBase
                 ["failedAfter"] = failedAfter is double after ? JsonValue.Create(after) : null,
                 ["client"] = (item?["downloadClient"] ?? Client(failure))?.DeepClone(),
                 ["size"] = item?["size"]?.DeepClone(),
-                // An estimate without a speed behind it is a guess: only show it while data is really arriving.
                 ["timeLeft"] = state == "downloading" && speed > 0 ? item?["timeleft"]?.DeepClone() : null,
                 ["detail"] = failure?["data"]?["message"]?.DeepClone() ?? item?["errorMessage"]?.DeepClone() ?? (statusMessage is not null ? JsonValue.Create(statusMessage) : null)
             });
         }
-
-        Forget(seen);
-        return result;
-    });
+    }
 
     /// <summary>What Radarr recorded for the movies picked through this plugin, newest first.</summary>
     [HttpGet("History")]
@@ -720,7 +777,7 @@ public class ReleasePickerController : ControllerBase
             : Run(async () =>
     {
         var blocklist = request.Blocklist ? "true" : "false";
-        await Radarr(HttpMethod.Delete, $"queue/{request.QueueId}?removeFromClient=true&blocklist={blocklist}&skipRedownload=true");
+        await ArrCall(request.IsSeries, HttpMethod.Delete, $"queue/{request.QueueId}?removeFromClient=true&blocklist={blocklist}&skipRedownload=true");
         return new JsonObject { ["ok"] = true };
     });
 
@@ -738,12 +795,14 @@ public class ReleasePickerController : ControllerBase
     [HttpPost("Unmonitor")]
     public Task<ActionResult> Unmonitor([FromBody] DismissRequest request) =>
         request.MovieId <= 0
-            ? Task.FromResult<ActionResult>(BadRequest(new { error = "Invalid movie id." }))
+            ? Task.FromResult<ActionResult>(BadRequest(new { error = "Invalid id." }))
             : Run(async () =>
     {
-        await Radarr(HttpMethod.Put, "movie/editor", new JsonObject
+        var editor = request.IsSeries ? "series/editor" : "movie/editor";
+        var idKey = request.IsSeries ? "seriesIds" : "movieIds";
+        await ArrCall(request.IsSeries, HttpMethod.Put, editor, new JsonObject
         {
-            ["movieIds"] = new JsonArray(request.MovieId),
+            [idKey] = new JsonArray(request.MovieId),
             ["monitored"] = false
         });
         return new JsonObject { ["ok"] = true };

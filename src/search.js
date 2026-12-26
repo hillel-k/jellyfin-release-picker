@@ -389,12 +389,17 @@
 
   /* ---------- Release picker dialog ---------- */
 
-  var dialog = null, opener = null, cache = {}, pending = {}, onGrab = null, timers = [];
+  var dialog = null, opener = null, cache = {}, pending = {}, onGrab = null, onCloseCleanup = null, timers = [];
 
   function close() {
     if (!dialog) return;
     timers.forEach(clearInterval);
     timers = [];
+    if (onCloseCleanup) {
+      var cleanup = onCloseCleanup;
+      onCloseCleanup = null;
+      cleanup();
+    }
     dialog.remove();
     dialog = null;
     document.body.style.overflow = '';
@@ -423,7 +428,16 @@
     var cacheKey = isSeries ? 's:' + item.tvdbId : 'm:' + item.tmdbId;
     var selectedSeason = null;
     var seriesId = null;
+    var addedId = null;
+    var newlyAdded = false;
+    var grabbed = false;
     var seasonList = [];
+
+    onCloseCleanup = function () {
+      if (addedId && newlyAdded && !grabbed) {
+        api('Abandon', { Id: addedId, IsSeries: isSeries, DeleteIfNew: true }).catch(function () {});
+      }
+    };
 
     var head = el('div', null, box, 'rp-head');
     var top = el('div', null, head, 'rp-title');
@@ -441,6 +455,8 @@
       if (seriesId && seasonList.length) return Promise.resolve();
       return api('Series', { TvdbId: item.tvdbId }).then(function (added) {
         seriesId = added.id;
+        addedId = added.id;
+        newlyAdded = newlyAdded || Boolean(added.newlyAdded);
         return api('Seasons?seriesId=' + seriesId).then(function (seasons) {
           seasonList = (seasons || []).filter(function (s) { return s.seasonNumber > 0; });
           if (selectedSeason === null) {
@@ -454,6 +470,8 @@
       if (!isSeries) {
         if (!pending[cacheKey]) {
           var request = api('Movies', { TmdbId: item.tmdbId }).then(function (added) {
+            addedId = added.id;
+            newlyAdded = newlyAdded || Boolean(added.newlyAdded);
             return loadPrefs().then(function () { return api('Releases?movieId=' + added.id); });
           }).then(function (releases) {
             cache[cacheKey] = { at: Date.now(), items: releases.map(function (r) { return { release: r, info: describe(r) }; }) };
@@ -507,7 +525,7 @@
     // After a grab, say what happens to it: a Usenet job can abort within a minute.
     var watching = null;
     function watch() {
-      if (isSeries) return;
+      grabbed = true;
       var line = head.querySelector('.rp-watch') || el('div', null, head, 'rp-watch');
       line.setAttribute('role', 'status');
       line.textContent = t('watching');
@@ -516,7 +534,9 @@
       watching = setInterval(function () {
         if (Date.now() - started > 5 * 60000) { clearInterval(watching); return; }
         api('Requests').then(function (movies) {
-          var found = movies.filter(function (m) { return m.tmdbId === item.tmdbId; })[0];
+          var found = movies.filter(function (m) {
+            return isSeries ? m.isSeries && m.tvdbId === item.tvdbId : !m.isSeries && m.tmdbId === item.tmdbId;
+          })[0];
           if (!found || !line.isConnected) return;
           line.textContent = t(found.state === 'sent' ? 'sentState' : found.state)
             + (typeof found.progress === 'number' ? ' · ' + found.progress + '%' : '') + (found.detail ? ' · ' + found.detail : '');
@@ -868,7 +888,10 @@
         var next = JSON.stringify(movies, function (key, value) { return key === 'progress' || key === 'timeLeft' || key === 'speed' ? undefined : value; });
         lastMovies = movies;
         if (next !== signature) { signature = next; drawFilms(); }
-        else movies.forEach(function (m) { if (live[m.movieId]) live[m.movieId](m); });
+        else movies.forEach(function (m) {
+          var k = (m.isSeries ? 's:' : 'm:') + (m.seriesId || m.movieId);
+          if (live[k]) live[k](m);
+        });
         if (again) { again = false; load(true); }
       }).catch(function (e) { loading = false; status.textContent = e.message || t('loadError'); });
       if (withHistory) api('History').then(function (events) {
@@ -880,8 +903,13 @@
     }
     // Search afresh: the cached list still shows the failed release as sent.
     function retry(movie) {
-      delete cache[movie.tmdbId];
-      open(movie);
+      if (movie.isSeries) {
+        Object.keys(cache).forEach(function (k) { if (k.indexOf('s:' + movie.tvdbId) === 0) delete cache[k]; });
+        open({ _type: 'series', tvdbId: movie.tvdbId, title: movie.title, year: movie.year, poster: movie.poster });
+      } else {
+        delete cache['m:' + movie.tmdbId];
+        open(movie);
+      }
     }
     // Destructive actions need a second press.
     function action(label, parent, path, body, extra, confirm) {
@@ -902,13 +930,22 @@
         });
       });
     }
-    // The movie in Jellyfin's own library, matched by TMDB id; otherwise a title search.
+    // The movie or series in Jellyfin's own library, matched by TMDB/TVDB id; otherwise a title search.
     function openInJellyfin(movie) {
-      ApiClient.getItems(ApiClient.getCurrentUserId(), { searchTerm: movie.title, IncludeItemTypes: 'Movie', Recursive: true, Fields: 'ProviderIds' })
-        .then(function (result) {
-          var match = (result.Items || []).filter(function (i) { return i.ProviderIds && String(i.ProviderIds.Tmdb) === String(movie.tmdbId); })[0];
-          location.hash = match ? '#/details?id=' + match.Id : '#/search?query=' + encodeURIComponent(movie.title);
-        }, function () { location.hash = '#/search?query=' + encodeURIComponent(movie.title); });
+      ApiClient.getItems(ApiClient.getCurrentUserId(), {
+        searchTerm: movie.title,
+        IncludeItemTypes: movie.isSeries ? 'Series' : 'Movie',
+        Recursive: true,
+        Fields: 'ProviderIds'
+      }).then(function (result) {
+        var match = (result.Items || []).filter(function (i) {
+          if (!i.ProviderIds) return false;
+          return movie.isSeries
+            ? String(i.ProviderIds.Tvdb) === String(movie.tvdbId)
+            : String(i.ProviderIds.Tmdb) === String(movie.tmdbId);
+        })[0];
+        location.hash = match ? '#/details?id=' + match.Id : '#/search?query=' + encodeURIComponent(movie.title);
+      }, function () { location.hash = '#/search?query=' + encodeURIComponent(movie.title); });
     }
     // Do the download clients and indexers answer, and how did recent downloads go? A second press hides it.
     function runCheck() {
@@ -1035,7 +1072,7 @@
         if (bar) bar.value = m.progress;
       }
       progress(movie);
-      live[movie.movieId] = progress;
+      live[(movie.isSeries ? 's:' : 'm:') + (movie.seriesId || movie.movieId)] = progress;
       var detail = movie.detail && movie.client ? movie.client + ': ' + movie.detail : movie.detail;
       var failed = movie.state === 'downloadFailed' || movie.state === 'lost';
       if (failed) el('div', t('stillOpen'), body, 'rr-meta');
@@ -1070,20 +1107,21 @@
       if (movie.state === 'stalled') {
         var swap = button(t('other'), actions, function () {
           swap.disabled = true;
-          api('Cancel', { QueueId: movie.queueId, Blocklist: true }).then(function () { signature = ''; retry(movie); })
+          api('Cancel', { QueueId: movie.queueId, Blocklist: true, IsSeries: Boolean(movie.isSeries) }).then(function () { signature = ''; retry(movie); })
             .catch(function (e) { swap.disabled = false; actionStatus.textContent = e.message; });
         }, 'button-submit rr-choose');
       }
       if (movie.queueId) {
-        action(t('cancel'), actions, 'Cancel', { QueueId: movie.queueId, Blocklist: false }, 'rr-cancel', true);
-        action(t('cancelBlock'), actions, 'Cancel', { QueueId: movie.queueId, Blocklist: true }, 'rr-block', true);
+        action(t('cancel'), actions, 'Cancel', { QueueId: movie.queueId, Blocklist: false, IsSeries: Boolean(movie.isSeries) }, 'rr-cancel', true);
+        action(t('cancelBlock'), actions, 'Cancel', { QueueId: movie.queueId, Blocklist: true, IsSeries: Boolean(movie.isSeries) }, 'rr-block', true);
       }
-      if (movie.state === 'downloaded') {
+      if (movie.state === 'downloaded' && !movie.isSeries) {
         if (movie.grabHistoryId) action(t('badFile'), actions, 'MarkFailed', { HistoryId: movie.grabHistoryId }, 'rr-bad', true);
       }
-      if (movie.monitored) action(t('unmonitor'), actions, 'Unmonitor', { MovieId: movie.movieId }, 'rr-unmonitor');
+      var itemId = movie.seriesId || movie.movieId;
+      if (movie.monitored) action(t('unmonitor'), actions, 'Unmonitor', { MovieId: itemId, IsSeries: Boolean(movie.isSeries) }, 'rr-unmonitor');
       if (['waiting', 'downloadFailed', 'lost', 'downloaded'].indexOf(movie.state) >= 0) {
-        action(t('remove'), actions, 'Dismiss', { MovieId: movie.movieId }, 'rr-remove', true);
+        action(t('remove'), actions, 'Dismiss', { MovieId: itemId, IsSeries: Boolean(movie.isSeries) }, 'rr-remove', true);
       }
     }
     state.timer = setInterval(function () { if (!document.hidden) load(++ticks % 3 === 0); }, 10000);
@@ -1127,7 +1165,44 @@
     var row = el('div', null, section, 'itemsContainer vertical-wrap padded-left padded-right');
     var mode = stored('releasePickerMediaType', 'all');
     if (['all', 'films', 'series'].indexOf(mode) < 0) mode = 'all';
-    var films = [], series = [], loaded = false, sonarrConfigured = true, filmErr = '';
+    var films = [], series = [], filmsLoaded = false, seriesLoaded = false, sonarrConfigured = true, filmErr = '';
+    var filmsStarted = false, seriesStarted = false;
+
+    function fetchFilms() {
+      if (filmsStarted) return;
+      filmsStarted = true;
+      api('Search?term=' + encodeURIComponent(query)).then(
+        function (list) {
+          if (mine !== generation) return;
+          films = (list || []).map(function (m) { m._type = 'film'; return m; });
+          filmsLoaded = true;
+          drawCards();
+        },
+        function (e) {
+          if (mine !== generation) return;
+          filmErr = e.message;
+          films = [];
+          filmsLoaded = true;
+          drawCards();
+        }
+      );
+    }
+    function fetchSeries() {
+      if (seriesStarted) return;
+      seriesStarted = true;
+      Promise.all([
+        api('SeriesSearch?term=' + encodeURIComponent(query)).then(
+          function (list) { return (list || []).map(function (s) { s._type = 'series'; return s; }); },
+          function () { return []; }
+        ),
+        api('Preferences').then(function (p) { sonarrConfigured = Boolean(p && p.sonarrConfigured); }, function () {})
+      ]).then(function (res) {
+        if (mine !== generation) return;
+        series = res[0];
+        seriesLoaded = true;
+        drawCards();
+      });
+    }
 
     var toggleBtns = [['all', 'all'], ['films', 'films'], ['series', 'series']].map(function (pair) {
       var b = el('button', t(pair[1]), seg, 'rp-seg-btn');
@@ -1139,6 +1214,8 @@
         mode = pair[0];
         try { localStorage.setItem('releasePickerMediaType', JSON.stringify(mode)); } catch (e) {}
         toggleBtns.forEach(function (x) { x.btn.setAttribute('aria-pressed', String(x.key === mode)); });
+        if (mode !== 'series') fetchFilms();
+        if (mode !== 'films') fetchSeries();
         drawCards();
       });
       return { key: pair[0], btn: b };
@@ -1146,7 +1223,11 @@
 
     function drawCards() {
       row.textContent = '';
-      if (!loaded) {
+      var waiting = (mode === 'films' && !filmsLoaded)
+        || (mode === 'series' && !seriesLoaded)
+        || (mode === 'all' && !filmsLoaded && !seriesLoaded);
+      if (waiting) {
+        status.textContent = t('searching');
         for (var k = 0; k < 6; k++) el('div', null, row, 'rp-card-skel');
         return;
       }
@@ -1154,14 +1235,20 @@
         : mode === 'series' ? series
         : films.slice(0, 8).concat(series.slice(0, 8));
       var counts = [];
-      if (films.length) counts.push(films.length + ' ' + t('films').toLowerCase());
-      if (series.length) counts.push(series.length + ' ' + t('series').toLowerCase());
+      if (filmsLoaded && films.length) counts.push(films.length + ' ' + t('films').toLowerCase());
+      if (seriesLoaded && series.length) counts.push(series.length + ' ' + t('series').toLowerCase());
       meta.textContent = counts.join(' · ');
-      if (mode === 'series' && !sonarrConfigured && !series.length) {
+      if (mode === 'series' && seriesLoaded && !sonarrConfigured && !series.length) {
         status.textContent = t('sonarrMissing');
         return;
       }
       if (!items.length) {
+        var stillLoadingOther = mode === 'all' && (!filmsLoaded || !seriesLoaded);
+        if (stillLoadingOther) {
+          status.textContent = t('searching');
+          for (var s = 0; s < 4; s++) el('div', null, row, 'rp-card-skel');
+          return;
+        }
         status.textContent = filmErr || t(mode === 'films' ? 'noMovies' : 'noResults');
         return;
       }
@@ -1170,24 +1257,9 @@
     }
 
     shownRow = { query: query, node: section };
+    if (mode !== 'series') fetchFilms();
+    if (mode !== 'films') fetchSeries();
     drawCards();
-    Promise.all([
-      api('Search?term=' + encodeURIComponent(query)).then(
-        function (list) { return (list || []).map(function (m) { m._type = 'film'; return m; }); },
-        function (e) { filmErr = e.message; return []; }
-      ),
-      api('SeriesSearch?term=' + encodeURIComponent(query)).then(
-        function (list) { return (list || []).map(function (s) { s._type = 'series'; return s; }); },
-        function () { return []; }
-      ),
-      api('Preferences').then(function (p) { sonarrConfigured = Boolean(p && p.sonarrConfigured); }, function () {})
-    ]).then(function (res) {
-      if (mine !== generation) return;
-      loaded = true;
-      films = res[0];
-      series = res[1];
-      drawCards();
-    });
   }
   function clearRow() {
     generation++;
@@ -1288,8 +1360,11 @@
     var page = document.querySelector('#searchPage:not(.hide)');
     if (query.length < 2 || !page) { clearRow(); return; }
     if (shownRow && shownRow.query === query && shownRow.node.parentNode === page) {
-      // Stay below Jellyfin's own results, which render later.
-      if (page.lastElementChild !== shownRow.node) page.appendChild(shownRow.node);
+      // Keep Release Picker right above Jellyfin's secondary sections (first local verticalSection).
+      var firstLocal = page.querySelector('.verticalSection:not(.rp-search-section)');
+      if (firstLocal && shownRow.node.nextElementSibling !== firstLocal) {
+        page.insertBefore(shownRow.node, firstLocal);
+      }
     } else if (Date.now() - since >= 800) {
       clearRow();
       renderRow(page, query);
