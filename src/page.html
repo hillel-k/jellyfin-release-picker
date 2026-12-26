@@ -159,7 +159,7 @@
       ApiClient.getPluginConfiguration(id).then(function (previous) {
         var before = JSON.parse(JSON.stringify(previous));
         return save().then(loadOptions)
-          .then(function () { status('Connected to Radarr. Pick a profile and folder, then Save.'); })
+          .then(function () { status('Connected. Pick a profile and folder, then Save.'); })
           .catch(function (e) {
             status(e.message);
             if (before.RadarrUrl && before.ApiKey) return ApiClient.updatePluginConfiguration(id, before);
