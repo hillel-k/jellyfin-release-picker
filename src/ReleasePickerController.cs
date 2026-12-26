@@ -562,33 +562,66 @@ public class ReleasePickerController : ControllerBase
         }
     }
 
-    /// <summary>What Radarr recorded for the movies picked through this plugin, newest first.</summary>
+    /// <summary>What Radarr/Sonarr recorded for the movies and series picked through this plugin, newest first.</summary>
     [HttpGet("History")]
     public Task<ActionResult> History() => Run(async () =>
     {
-        var result = new JsonArray();
-        if (await TagId() is not int tag)
+        var items = new List<JsonObject>();
+        if (await TagId() is int radarrTag)
         {
-            return result;
+            await AppendHistory(items, false, radarrTag);
         }
 
-        var titles = (await Radarr(HttpMethod.Get, "movie"))!.AsArray()
+        if (HasSonarr)
+        {
+            try
+            {
+                if (await TagId(true) is int sonarrTag)
+                {
+                    await AppendHistory(items, true, sonarrTag);
+                }
+            }
+            catch (Exception e) when (e is RadarrException or HttpRequestException or TaskCanceledException or JsonException)
+            {
+            }
+        }
+
+        var result = new JsonArray();
+        foreach (var entry in items.OrderByDescending(e => e["date"]?.ToString(), StringComparer.Ordinal).Take(50))
+        {
+            result.Add(entry);
+        }
+
+        return result;
+    });
+
+    private static async Task AppendHistory(List<JsonObject> items, bool isSonarr, int tag)
+    {
+        var idKey = isSonarr ? "seriesId" : "movieId";
+        var entriesTask = ArrCall(isSonarr, HttpMethod.Get, isSonarr ? "series" : "movie");
+        var historyTask = RecentHistory(isSonarr);
+        await Task.WhenAll(entriesTask, historyTask);
+
+        var titles = entriesTask.Result!.AsArray()
             .Where(m => m!["tags"]?.AsArray().Any(t => t!.GetValue<int>() == tag) == true)
             .ToDictionary(m => m!["id"]!.GetValue<int>(), m => m!);
-        foreach (var record in await RecentHistory())
+
+        foreach (var record in historyTask.Result)
         {
-            if (record["movieId"] is not JsonNode id || !titles.TryGetValue(id.GetValue<int>(), out var movie))
+            if (record[idKey] is not JsonNode id || !titles.TryGetValue(id.GetValue<int>(), out var media))
             {
                 continue;
             }
 
             var type = record["eventType"]?.ToString();
-            result.Add(new JsonObject
+            items.Add(new JsonObject
             {
-                ["title"] = movie["title"]?.DeepClone(),
-                ["year"] = movie["year"]?.DeepClone(),
-                ["tmdbId"] = movie["tmdbId"]?.DeepClone(),
-                ["poster"] = await Poster(movie),
+                ["isSeries"] = isSonarr,
+                ["title"] = media["title"]?.DeepClone(),
+                ["year"] = media["year"]?.DeepClone(),
+                ["tmdbId"] = media["tmdbId"]?.DeepClone(),
+                ["tvdbId"] = media["tvdbId"]?.DeepClone(),
+                ["poster"] = isSonarr ? WebPoster(media) : await Poster(media),
                 ["client"] = Client(record)?.DeepClone(),
                 ["event"] = type switch
                 {
@@ -596,24 +629,17 @@ public class ReleasePickerController : ControllerBase
                     "downloadFolderImported" => "imported",
                     "downloadFailed" => "downloadFailed",
                     "downloadIgnored" => "ignored",
-                    "movieFileDeleted" => "deleted",
-                    "movieFileRenamed" => "renamed",
+                    "movieFileDeleted" or "episodeFileDeleted" => "deleted",
+                    "movieFileRenamed" or "episodeFileRenamed" => "renamed",
                     _ => type
                 },
                 ["date"] = record["date"]?.DeepClone(),
                 ["release"] = record["sourceTitle"]?.DeepClone(),
                 ["quality"] = record["quality"]?["quality"]?["name"]?.DeepClone(),
-                // Only the failure message: other history data can hold indexer links with keys.
                 ["detail"] = type == "downloadFailed" ? record["data"]?["message"]?.DeepClone() : null
             });
-            if (result.Count == 50)
-            {
-                break;
-            }
         }
-
-        return result;
-    });
+    }
 
     private static readonly ConcurrentDictionary<int, string> Posters = new();
 

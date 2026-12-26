@@ -16,7 +16,7 @@
     fullSeason: ['Full season', 'Saison complète'], packs: ['Season packs', 'Saisons complètes'],
     episodes: ['Episodes', 'Épisodes'], allEpisodes: ['All episodes', 'Tous les épisodes'],
     pickSeason: ['Choose a season to search releases', 'Choisissez une saison pour chercher les versions'],
-    epCount: ['episodes', 'épisodes'],
+    epCount: ['episodes', 'épisodes'], clearDone: ['Clear completed', 'Effacer terminés'],
     noResults: ['No films or series found.', 'Aucun film ni série trouvé.'],
     sonarrMissing: ['Configure Sonarr in Release Picker settings to search series.', 'Configurez Sonarr dans les réglages de Release Picker pour chercher des séries.'],
     download: ['Download', 'Télécharger'], anyway: ['Download anyway', 'Télécharger quand même'],
@@ -213,24 +213,29 @@
 
     /* Requests */
     '.rp-view{position:fixed;left:0;right:0;bottom:0;z-index:1000;overflow:auto;padding:24px max(16px,4vw) 48px}',
-    '.rr-wrap{max-width:960px;margin:0 auto}',
-    '.rr-top{display:flex;align-items:center;gap:12px}.rr-top h1{flex:1;margin:0;font-size:24px;font-weight:600}',
-    '.rr-summary,.rr-meta{color:var(--muted);font-size:13px}.rr-summary{margin-top:4px}',
+    '.rr-wrap{max-width:980px;margin:0 auto}',
+    '.rr-top{display:flex;flex-wrap:wrap;align-items:center;gap:10px}.rr-top h1{flex:1;margin:0;font-size:24px;font-weight:600;letter-spacing:-.01em}',
+    '.rr-top .ui-btn{height:34px;font-size:13px;border-radius:8px}.rr-top .ui-btn .material-icons{font-size:18px}',
+    '.rr-tabs{display:flex;flex-wrap:wrap;gap:6px;margin-top:14px}',
+    '.rr-summary,.rr-meta{color:var(--muted);font-size:13px}.rr-summary{margin-top:6px}',
     '.rr-action:not(:empty){margin-top:12px;color:var(--bad)}',
-    '.rr-section,.rr-historybox{margin-top:24px}.rr-section>h2,.rr-historybox>summary{margin:0 0 8px;font-size:13px;font-weight:600;color:var(--muted)}.rr-historybox>summary{cursor:pointer}',
-    '.rr-list,.rr-history:not(:empty){border:1px solid var(--line);border-radius:8px;background:var(--surface);overflow:hidden}',
-    '.rr-item,.rr-film{display:grid;grid-template-columns:56px minmax(0,1fr) auto;column-gap:16px;align-items:center;padding:12px 16px}',
-    '.rr-item+.rr-item,.rr-film+.rr-film{border-top:1px solid var(--line)}',
-    '.rr-title{font-size:15px;font-weight:600}.rr-title small{margin-left:4px;font-size:13px;font-weight:400;color:var(--muted)}',
-    '.rr-state{margin-top:2px;font-size:13px}.rr-item progress{display:block;width:100%;max-width:420px;height:4px;margin:8px 0 4px;appearance:none;border:0;border-radius:2px;overflow:hidden;background:var(--raised)}',
+    '.rr-section,.rr-historybox{margin-top:24px}.rr-section>h2,.rr-historybox>summary{margin:0 0 10px;font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.05em;color:var(--muted)}.rr-historybox>summary{cursor:pointer}',
+    '.rr-list{display:flex;flex-direction:column;gap:8px}',
+    '.rr-history:not(:empty){border:1px solid var(--line);border-radius:10px;background:var(--surface);overflow:hidden}',
+    '.rr-item,.rr-film{display:grid;grid-template-columns:52px minmax(0,1fr) auto;column-gap:16px;align-items:center;padding:14px 16px;border:1px solid var(--line);border-radius:12px;background:rgba(255,255,255,.025);transition:background .15s,border-color .15s}',
+    '.rr-item:hover{background:rgba(255,255,255,.045);border-color:rgba(255,255,255,.16)}',
+    '.rr-film{border:0;border-radius:0;background:transparent}.rr-film+.rr-film{border-top:1px solid var(--line)}',
+    '.rr-title{display:flex;flex-wrap:wrap;align-items:center;gap:6px;font-size:15px;font-weight:600}.rr-title small{font-size:13px;font-weight:400;color:var(--muted)}',
+    '.rr-state{margin-top:4px;font-size:13px}.rr-item progress{display:block;width:100%;max-width:440px;height:5px;margin:8px 0 4px;appearance:none;border:0;border-radius:999px;overflow:hidden;background:var(--raised)}',
     '.rr-item progress::-webkit-progress-bar{background:var(--raised)}.rr-item progress::-webkit-progress-value{background:var(--accent)}.rr-item progress::-moz-progress-bar{background:var(--accent)}',
     '.rr-error{margin-top:4px;color:var(--bad);font-size:13px;overflow-wrap:anywhere}.rr-meta{overflow-wrap:anywhere}',
-    '.rr-actions{display:flex;flex-direction:column;align-items:stretch;gap:4px;min-width:150px}',
+    '.rr-actions{display:flex;flex-direction:column;align-items:stretch;gap:6px;min-width:154px}',
+    '.rr-actions .ui-btn{height:32px;font-size:13px}',
     '.rr-quiet{height:28px;margin:0;padding:0 8px;font:inherit;font-size:12px;color:var(--muted);background:none;border:0;border-radius:6px;cursor:pointer}.rr-quiet:hover{color:var(--text);background:rgba(255,255,255,.07)}.rr-quiet.rr-danger:not(.rr-remove):hover{color:var(--bad)}',
     '.rr-film{grid-template-columns:40px minmax(0,1fr) auto;align-items:start}.rr-film .rp-poster{width:40px}.rr-film .rr-actions{align-self:center}',
-    '.rr-check:not(:empty){margin-top:16px;padding:12px 16px;border:1px solid var(--line);border-radius:8px;background:var(--surface)}.rr-check h3{margin:12px 0 4px;font-size:13px;font-weight:600;color:var(--muted)}.rr-check h3:first-child{margin-top:0}.rr-checkrow{display:flex;flex-wrap:wrap;gap:4px 12px;padding:2px 0}.rr-checknote{margin-top:12px}',
-    '.rr-item{border-left:3px solid var(--tone,transparent)}.rr-evgroup{margin-top:10px}.rr-evtitle{font-size:13px;font-weight:600}.rr-evbox{margin-top:8px}.rr-evbox>summary{cursor:pointer;color:var(--muted);font-size:13px}',
-    '.rr-event{display:grid;grid-template-columns:118px minmax(0,1fr);column-gap:12px;margin-top:4px;font-size:13px}.rr-event time{color:var(--muted);font-variant-numeric:tabular-nums}',
+    '.rr-check:not(:empty){margin-top:16px;padding:14px 16px;border:1px solid var(--line);border-radius:12px;background:rgba(255,255,255,.03)}.rr-check h3{margin:12px 0 4px;font-size:13px;font-weight:600;color:var(--muted)}.rr-check h3:first-child{margin-top:0}.rr-checkrow{display:flex;flex-wrap:wrap;gap:4px 12px;padding:2px 0}.rr-checknote{margin-top:12px}',
+    '.rr-item{border-left:3px solid var(--tone,var(--line))}.rr-evgroup{margin-top:10px}.rr-evtitle{font-size:13px;font-weight:600}.rr-evbox{margin-top:8px}.rr-evbox>summary{cursor:pointer;color:var(--muted);font-size:12.5px}',
+    '.rr-event{display:grid;grid-template-columns:118px minmax(0,1fr);column-gap:12px;margin-top:4px;font-size:12.5px}.rr-event time{color:var(--muted);font-variant-numeric:tabular-nums}',
 
     /* Search section & cards */
     '.rp-search-section{margin-top:24px;padding-top:16px;border-top:1px solid rgba(255,255,255,.08)}',
@@ -999,8 +1004,21 @@
     var head = el('div', null, wrap, 'rr-top');
     el('h1', t('requests'), head);
     var updated = el('span', '', head, 'rr-meta');
-    button(t('chkTitle'), head, function () { runCheck(); }, 'rp-check', 'network_check');
-    button(t('refresh'), head, function () { load(true); }, 'rp-refresh', 'refresh');
+    var clearBtn = button(t('clearDone'), head, function () {
+      var doneItems = (lastMovies || []).filter(function (m) { return m.state === 'downloaded'; });
+      if (!doneItems.length) return;
+      clearBtn.disabled = true;
+      Promise.all(doneItems.map(function (m) {
+        return api('Dismiss', { MovieId: m.seriesId || m.movieId, IsSeries: Boolean(m.isSeries) }).catch(function () {});
+      })).then(function () { clearBtn.disabled = false; signature = ''; load(true); });
+    }, 'rr-clear');
+    clearBtn.style.display = 'none';
+    var chkBtn = button(t('chkTitle'), head, function () { runCheck(); }, 'rp-check');
+    chkBtn.insertBefore(icon('network_check'), chkBtn.firstChild);
+    var refBtn = button(t('refresh'), head, function () { load(true); }, 'rp-refresh');
+    refBtn.insertBefore(icon('refresh'), refBtn.firstChild);
+    var tabs = el('div', null, wrap, 'rr-tabs');
+    var activeTab = 'all';
     var summary = el('div', null, wrap, 'rr-summary');
     var status = el('div', '', wrap, 'rr-summary rr-status');
     status.setAttribute('role', 'status');
@@ -1148,42 +1166,71 @@
         });
       });
     }
-    // One card per film: where it stands now, then what happened to it, grouped by kind.
+    // One card per film/series, grouped into clear status sections with filter tabs.
     function drawFilms() {
       if (!lastMovies) return;
       groups.textContent = '';
+      tabs.textContent = '';
       live = {};
       var counts = [];
       var past = {};
-      lastEvents.forEach(function (event) { (past[event.tmdbId || event.title] = past[event.tmdbId || event.title] || []).push(event); });
-      var ranked = [];
+      lastEvents.forEach(function (event) {
+        var k = (event.isSeries ? 's:' : 'm:') + (event.tvdbId || event.tmdbId || event.title);
+        (past[k] = past[k] || []).push(event);
+      });
+      var doneCount = lastMovies.filter(function (m) { return m.state === 'downloaded'; }).length;
+      clearBtn.style.display = doneCount ? '' : 'none';
+
+      var grouped = [];
       GROUPS.forEach(function (group) {
         var members = lastMovies.filter(function (m) { return group[1].indexOf(m.state) >= 0; });
-        if (members.length) counts.push(members.length + ' ' + t(group[0]).toLowerCase());
-        members.forEach(function (movie) { ranked.push({ movie: movie, tone: TONES[group[0]] }); });
+        if (members.length) {
+          counts.push(members.length + ' ' + t(group[0]).toLowerCase());
+          grouped.push({ key: group[0], members: members, tone: TONES[group[0]] });
+        }
       });
-      if (ranked.length) {
-        var list = el('div', null, groups, 'rr-list');
-        ranked.forEach(function (entry) {
-          var key = entry.movie.tmdbId || entry.movie.title;
-          requestRow(list, entry.movie, past[key] || [], entry.tone);
-          delete past[key];
+
+      if (lastMovies.length > 0) {
+        var tabDefs = [['all', t('all') + ' (' + lastMovies.length + ')']];
+        grouped.forEach(function (g) { tabDefs.push([g.key, t(g.key) + ' (' + g.members.length + ')']); });
+        if (!tabDefs.some(function (td) { return td[0] === activeTab; })) activeTab = 'all';
+        tabDefs.forEach(function (td) {
+          var tb = el('button', td[1], tabs, 'rp-chip');
+          tb.type = 'button';
+          tb.setAttribute('aria-pressed', String(activeTab === td[0]));
+          tb.addEventListener('click', function () {
+            if (activeTab === td[0]) return;
+            activeTab = td[0];
+            drawFilms();
+          });
         });
       }
-      // Films that left the list but still have a past.
-      var others = Object.keys(past).map(function (key) { return past[key]; });
+
+      grouped.forEach(function (g) {
+        if (activeTab !== 'all' && activeTab !== g.key) return;
+        var section = el('section', null, groups, 'rr-section');
+        el('h2', t(g.key) + ' (' + g.members.length + ')', section);
+        var list = el('div', null, section, 'rr-list');
+        g.members.forEach(function (movie) {
+          var key = (movie.isSeries ? 's:' : 'm:') + (movie.tvdbId || movie.tmdbId || movie.title);
+          requestRow(list, movie, past[key] || [], g.tone);
+          delete past[key];
+        });
+      });
+
+      // Items that left the list but still have a past.
+      var others = activeTab === 'all' ? Object.keys(past).map(function (key) { return past[key]; }) : [];
       if (others.length) {
         var section = el('section', null, groups, 'rr-section');
         el('h2', t('history'), section);
-        var older = el('div', null, section, 'rr-list');
+        var older = el('div', null, section, 'rr-history');
         others.forEach(function (events) {
           var block = el('div', null, older, 'rr-film');
           poster(events[0].poster, block);
           var body = el('div', null, block, 'rp-main');
           el('div', events[0].title, body, 'rr-title');
           eventGroups(body, events);
-          // Only offer a retry while the failure is still the latest news for that film.
-          if (events[0].event === 'downloadFailed') {
+          if (events[0].event === 'downloadFailed' && !events[0].isSeries) {
             button(t('other'), el('div', null, block, 'rr-actions'), function () { retry(events[0]); }, 'rr-retry');
           }
         });
@@ -1195,8 +1242,10 @@
       row.style.setProperty('--tone', tone);
       poster(movie.poster, row);
       var body = el('div', null, row, 'rp-main');
-      var title = el('div', movie.title + ' ', body, 'rr-title');
-      el('small', '(' + movie.year + ')', title);
+      var title = el('div', null, body, 'rr-title');
+      el('span', movie.title, title);
+      if (movie.year) el('small', '(' + movie.year + ')', title);
+      el('span', t(movie.isSeries ? 'serie' : 'film'), title, 'ui-badge' + (movie.isSeries ? ' accent' : ''));
       var stateLine = el('div', null, body, 'rr-state ui-dot');
       var bar = typeof movie.progress === 'number' ? el('progress', null, body) : null;
       if (bar) { bar.max = 100; bar.setAttribute('aria-label', movie.title); }
@@ -1258,7 +1307,7 @@
       var itemId = movie.seriesId || movie.movieId;
       if (movie.monitored) action(t('unmonitor'), actions, 'Unmonitor', { MovieId: itemId, IsSeries: Boolean(movie.isSeries) }, 'rr-unmonitor');
       if (['waiting', 'downloadFailed', 'lost', 'downloaded'].indexOf(movie.state) >= 0) {
-        action(t('remove'), actions, 'Dismiss', { MovieId: itemId, IsSeries: Boolean(movie.isSeries) }, 'rr-remove', true);
+        action(t('remove'), actions, 'Dismiss', { MovieId: itemId, IsSeries: Boolean(movie.isSeries) }, 'rr-remove', movie.state === 'downloadFailed' || movie.state === 'lost');
       }
     }
     state.timer = setInterval(function () { if (!document.hidden) load(++ticks % 3 === 0); }, 10000);
