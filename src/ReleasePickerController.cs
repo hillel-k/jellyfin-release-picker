@@ -10,6 +10,8 @@ namespace Jellyfin.Plugin.ReleasePicker;
 
 public record AddRequest(int TmdbId);
 
+public record ConnectionOptionsRequest(string Url, string? ApiKey, bool IsSeries = false);
+
 public record AddSeriesRequest(int TvdbId);
 
 public record GrabRequest(string Guid, int IndexerId, int MediaId = 0, string? Title = null);
@@ -63,12 +65,31 @@ public class ReleasePickerController : ControllerBase
         ["rootFolders"] = await Sonarr(HttpMethod.Get, "rootfolder")
     });
 
+    [HttpPost("ConnectionOptions")]
+    public Task<ActionResult> ConnectionOptions([FromBody] ConnectionOptionsRequest request) => Run(async () =>
+    {
+        var url = request.Url.Trim().TrimEnd('/');
+        var savedUrl = (request.IsSeries ? Config.SonarrUrl : Config.RadarrUrl).Trim().TrimEnd('/');
+        var key = request.ApiKey?.Trim();
+        if (string.IsNullOrEmpty(key) && string.Equals(url, savedUrl, StringComparison.Ordinal))
+        {
+            key = request.IsSeries ? Config.SonarrApiKey : Config.ApiKey;
+        }
+
+        return new JsonObject
+        {
+            ["profiles"] = await ArrCallAt(request.IsSeries, url, key, HttpMethod.Get, "qualityprofile"),
+            ["rootFolders"] = await ArrCallAt(request.IsSeries, url, key, HttpMethod.Get, "rootfolder")
+        };
+    });
+
     private static bool HasSonarr =>
         !string.IsNullOrWhiteSpace(Config.SonarrUrl) && !string.IsNullOrWhiteSpace(Config.SonarrApiKey);
 
     [HttpGet("Preferences")]
     public ActionResult Preferences() => Ok(new
     {
+        version = typeof(Plugin).Assembly.GetName().Version?.ToString(3),
         retentionDays = Math.Max(0, Config.RetentionDays),
         minSeeders = Math.Max(0, Config.MinSeeders),
         preferUsenet = Config.PreferUsenet,
@@ -1121,10 +1142,12 @@ public class ReleasePickerController : ControllerBase
     internal static Task<JsonNode?> Sonarr(HttpMethod method, string path, JsonNode? body = null) =>
         ArrCall(true, method, path, body);
 
-    internal static async Task<JsonNode?> ArrCall(bool sonarr, HttpMethod method, string path, JsonNode? body = null, CancellationToken cancellationToken = default)
+    internal static Task<JsonNode?> ArrCall(bool sonarr, HttpMethod method, string path, JsonNode? body = null, CancellationToken cancellationToken = default) =>
+        ArrCallAt(sonarr, sonarr ? Config.SonarrUrl : Config.RadarrUrl, sonarr ? Config.SonarrApiKey : Config.ApiKey, method, path, body, cancellationToken);
+
+    private static async Task<JsonNode?> ArrCallAt(bool sonarr, string baseUrl, string? apiKey, HttpMethod method, string path,
+        JsonNode? body = null, CancellationToken cancellationToken = default)
     {
-        var baseUrl = sonarr ? Config.SonarrUrl : Config.RadarrUrl;
-        var apiKey = sonarr ? Config.SonarrApiKey : Config.ApiKey;
         var name = sonarr ? "Sonarr" : "Radarr";
         if (!Uri.TryCreate(baseUrl.TrimEnd('/') + "/api/v3/" + path, UriKind.Absolute, out var uri)
             || (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps)

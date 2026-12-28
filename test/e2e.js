@@ -263,6 +263,9 @@ async function preview(page, ui) {
     await ui.locator('.rp-key').fill('testkey');
     await ui.locator('.rp-connect').click();
     await ui.getByText('Connected.').waitFor();
+    await ui.locator('.rp-version').getByText('v1.25.1', { exact: true }).waitFor();
+    const beforeSave = await ok('GET', `/Plugins/${pluginId}/Configuration`);
+    assert(!beforeSave.ApiKey, 'testing the connection must leave the saved configuration alone');
     await ui.locator('.rp-save').click();
     await ui.getByText('Saved.').waitFor();
     const config = await ok('GET', `/Plugins/${pluginId}/Configuration`);

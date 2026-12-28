@@ -1,38 +1,78 @@
 <div id="releasePickerPage" data-role="page" class="page type-interior pluginConfigurationPage" data-require="emby-input,emby-button,emby-select,emby-checkbox">
-  <div data-role="content"><div class="content-primary">
-    <div class="verticalSection">
-      <div class="sectionTitleContainer flex align-items-center">
-        <h2 class="sectionTitle">Release Picker</h2>
-        <button is="emby-button" type="button" class="raised rp-toggle" style="margin-left:1.5em"><span class="material-icons settings" aria-hidden="true" style="margin-right:.4em"></span><span>Radarr settings</span></button>
+  <style>
+    #releasePickerPage .rp-settings-layout { max-width: 880px; }
+    #releasePickerPage .rp-settings-heading { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin-bottom: 16px; }
+    #releasePickerPage .rp-settings-heading .sectionTitle { margin: 0; }
+    #releasePickerPage .rp-settings-section { border-top: 1px solid rgba(128, 128, 128, .32); padding-top: 16px; margin: 0 0 24px; }
+    #releasePickerPage .rp-settings-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 248px), 1fr)); gap: 4px 16px; align-items: start; }
+    #releasePickerPage .rp-settings-connect, #releasePickerPage .rp-settings-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 0 0 16px; }
+    #releasePickerPage .rp-settings-connect .emby-button, #releasePickerPage .rp-settings-actions .emby-button { margin: 0; }
+    #releasePickerPage .rp-settings-search { margin-top: 24px; }
+  </style>
+  <div data-role="content"><div class="content-primary rp-settings-layout">
+    <div class="rp-settings-heading">
+      <h2 class="sectionTitle">Release Picker</h2>
+      <span class="rp-version fieldDescription" hidden></span>
+    </div>
+    <form class="rp-settings">
+    <section class="verticalSection rp-settings-section" aria-labelledby="RadarrHeading">
+      <div class="rp-settings-heading"><h3 id="RadarrHeading" class="sectionTitle">Radarr</h3><span class="fieldDescription">Movies</span></div>
+      <div class="rp-settings-grid">
+        <div class="inputContainer"><label class="inputLabel inputLabelUnfocused" for="RadarrUrl">Radarr address</label><input is="emby-input" id="RadarrUrl" class="rp-url" type="url" placeholder="http://192.168.1.10:7878"></div>
+        <div class="inputContainer"><label class="inputLabel inputLabelUnfocused" for="RadarrKey">Radarr API key</label><input is="emby-input" id="RadarrKey" class="rp-key" type="password" autocomplete="new-password" aria-describedby="RadarrKeyHelp"><div id="RadarrKeyHelp" class="fieldDescription">Find this in Radarr under Settings → General.</div></div>
       </div>
+      <div class="rp-settings-connect">
+        <button is="emby-button" type="button" class="raised rp-connect"><span>Connect</span></button>
+        <div class="fieldDescription rp-radarr-status" role="status"></div>
+      </div>
+      <div class="rp-settings-grid">
+        <div class="selectContainer"><label class="selectLabel" for="RadarrProfile">Radarr quality profile</label><select is="emby-select" id="RadarrProfile" class="rp-profile emby-select-withcolor"><option value="">Connect to load choices</option></select></div>
+        <div class="selectContainer"><label class="selectLabel" for="RadarrRoot">Radarr root folder</label><select is="emby-select" id="RadarrRoot" class="rp-root emby-select-withcolor"><option value="">Connect to load choices</option></select></div>
+      </div>
+    </section>
+    <section class="verticalSection rp-settings-section" aria-labelledby="SonarrHeading">
+      <div class="rp-settings-heading"><h3 id="SonarrHeading" class="sectionTitle">Sonarr</h3><span class="fieldDescription">TV shows · Optional</span></div>
+      <div class="rp-settings-grid">
+        <div class="inputContainer"><label class="inputLabel inputLabelUnfocused" for="SonarrUrl">Sonarr address</label><input is="emby-input" id="SonarrUrl" class="rp-sonarr-url" type="url" placeholder="http://192.168.1.10:8989"></div>
+        <div class="inputContainer"><label class="inputLabel inputLabelUnfocused" for="SonarrKey">Sonarr API key</label><input is="emby-input" id="SonarrKey" class="rp-sonarr-key" type="password" autocomplete="new-password" aria-describedby="SonarrKeyHelp"><div id="SonarrKeyHelp" class="fieldDescription">Find this in Sonarr under Settings → General.</div></div>
+      </div>
+      <div class="rp-settings-connect">
+        <button is="emby-button" type="button" class="raised rp-sonarr-connect"><span>Connect Sonarr</span></button>
+        <div class="fieldDescription rp-sonarr-status" role="status"></div>
+      </div>
+      <div class="rp-settings-grid">
+        <div class="selectContainer"><label class="selectLabel" for="SonarrProfile">Sonarr quality profile</label><select is="emby-select" id="SonarrProfile" class="rp-sonarr-profile emby-select-withcolor"><option value="">Connect to load choices</option></select></div>
+        <div class="selectContainer"><label class="selectLabel" for="SonarrRoot">Sonarr root folder</label><select is="emby-select" id="SonarrRoot" class="rp-sonarr-root emby-select-withcolor"><option value="">Connect to load choices</option></select></div>
+      </div>
+    </section>
+    <section class="verticalSection rp-settings-section" aria-labelledby="RankingHeading">
+      <div class="rp-settings-heading"><h3 id="RankingHeading" class="sectionTitle">Release ranking</h3></div>
+      <div class="rp-settings-grid">
+        <div class="inputContainer"><label class="inputLabel inputLabelUnfocused" for="PickerRetention">Usenet retention (days)</label><input is="emby-input" id="PickerRetention" class="rp-retention" type="number" min="0" aria-describedby="PickerRetentionHelp"><div id="PickerRetentionHelp" class="fieldDescription">Use 0 to ignore provider retention.</div></div>
+        <div class="inputContainer"><label class="inputLabel inputLabelUnfocused" for="PickerSeeders">Minimum torrent seeders</label><input is="emby-input" id="PickerSeeders" class="rp-seeders" type="number" min="0" aria-describedby="PickerSeedersHelp"><div id="PickerSeedersHelp" class="fieldDescription">Torrents below this threshold are skipped in automatic picks.</div></div>
+      </div>
+      <div class="checkboxContainer"><label class="emby-checkbox-label"><input is="emby-checkbox" type="checkbox" class="rp-usenet"><span>Prefer Usenet when an eligible release is available</span></label></div>
+      <div class="checkboxContainer"><label class="emby-checkbox-label"><input is="emby-checkbox" type="checkbox" class="rp-fresh"><span>Prefer newer Usenet posts</span></label></div>
+    </section>
+    <section class="verticalSection rp-settings-section" aria-labelledby="RecoveryHeading">
+      <div class="rp-settings-heading"><h3 id="RecoveryHeading" class="sectionTitle">Download recovery</h3></div>
+      <div class="checkboxContainer"><label class="emby-checkbox-label"><input is="emby-checkbox" type="checkbox" class="rp-autoretry"><span>Automatically retry failed downloads</span></label></div>
+      <div class="inputContainer"><label class="inputLabel inputLabelUnfocused" for="PickerRetries">Additional attempts per request</label><input is="emby-input" id="PickerRetries" class="rp-retries" type="number" min="0" max="5" aria-describedby="PickerRetriesHelp"><div id="PickerRetriesHelp" class="fieldDescription">Applies to movies and matching Sonarr episodes.</div></div>
+    </section>
+    <div class="rp-settings-actions">
+      <button is="emby-button" type="submit" class="raised button-submit rp-save"><span>Save settings</span></button>
+      <div class="fieldDescription rp-save-status" role="status"></div>
     </div>
-    <div class="verticalSection rp-settings hide">
-      <div class="inputContainer"><input is="emby-input" class="rp-url" type="url" label="Radarr address (as Jellyfin reaches it)" placeholder="http://192.168.1.10:7878"></div>
-      <div class="inputContainer"><input is="emby-input" class="rp-key" type="password" autocomplete="off" label="Radarr API key"><div class="fieldDescription">In Radarr: Settings, General, API Key.</div></div>
-      <button is="emby-button" type="button" class="raised block rp-connect"><span>Connect</span></button>
-      <div class="selectContainer"><select is="emby-select" class="rp-profile" label="Quality profile"></select></div>
-      <div class="selectContainer"><select is="emby-select" class="rp-root" label="Root folder"></select></div>
-      <h3 class="rp-section" style="margin:1.5em 0 .5em">Sonarr (Series, optional)</h3>
-      <div class="inputContainer"><input is="emby-input" class="rp-sonarr-url" type="url" label="Sonarr address (as Jellyfin reaches it)" placeholder="http://192.168.1.10:8989"></div>
-      <div class="inputContainer"><input is="emby-input" class="rp-sonarr-key" type="password" autocomplete="off" label="Sonarr API key"><div class="fieldDescription">In Sonarr: Settings, General, API Key.</div></div>
-      <button is="emby-button" type="button" class="raised block rp-sonarr-connect"><span>Connect Sonarr</span></button>
-      <div class="selectContainer"><select is="emby-select" class="rp-sonarr-profile" label="Sonarr quality profile"></select></div>
-      <div class="selectContainer"><select is="emby-select" class="rp-sonarr-root" label="Sonarr root folder"></select></div>
-      <h3 class="rp-section" style="margin:1.5em 0 .5em">Ranking</h3>
-      <div class="inputContainer"><input is="emby-input" class="rp-retention" type="number" min="0" label="Usenet retention (days)"><div class="fieldDescription">How long your Usenet provider keeps posts. Older posts rank last. 0 turns this off.</div></div>
-      <div class="inputContainer"><input is="emby-input" class="rp-seeders" type="number" min="0" label="Minimum seeders"><div class="fieldDescription">Torrents with fewer seeders rank below healthy ones.</div></div>
-      <div class="checkboxContainer checkboxContainer-withDescription"><label class="emby-checkbox-label"><input is="emby-checkbox" type="checkbox" class="rp-usenet"><span>Usenet first, torrents only as a fallback</span></label></div>
-      <div class="checkboxContainer checkboxContainer-withDescription"><label class="emby-checkbox-label"><input is="emby-checkbox" type="checkbox" class="rp-fresh"><span>Prefer newer Usenet posts</span></label><div class="fieldDescription checkboxFieldDescription">Old posts are the ones most often taken down, so between releases of the same size fit, the newer post comes first.</div></div>
-      <div class="checkboxContainer checkboxContainer-withDescription"><label class="emby-checkbox-label"><input is="emby-checkbox" type="checkbox" class="rp-autoretry"><span>Retry automatically when a download fails</span></label><div class="fieldDescription checkboxFieldDescription">Sends the next best release, only for movies requested here.</div></div>
-      <div class="inputContainer"><input is="emby-input" class="rp-retries" type="number" min="0" max="5" label="Extra attempts per movie"></div>
-      <button is="emby-button" type="button" class="raised button-submit block rp-save"><span>Save</span></button>
-    </div>
-    <form class="rp-search verticalSection">
-      <div class="inputContainer"><input is="emby-input" class="rp-term" type="search" label="Movie title" required></div>
-      <button is="emby-button" type="submit" class="raised button-submit block"><span>Search</span></button>
     </form>
-    <div class="fieldDescription rp-status" role="status"></div>
-    <div class="rp-results verticalSection"></div>
+    <section class="verticalSection rp-settings-section rp-settings-search" aria-labelledby="SearchHeading">
+      <div class="rp-settings-heading"><h3 id="SearchHeading" class="sectionTitle">Find a movie</h3></div>
+      <form class="rp-search">
+        <div class="inputContainer"><label class="inputLabel inputLabelUnfocused" for="PickerTerm">Movie title</label><input is="emby-input" id="PickerTerm" class="rp-term" type="search" required></div>
+        <button is="emby-button" type="submit" class="raised"><span>Search</span></button>
+      </form>
+      <div class="fieldDescription rp-status" role="status"></div>
+      <div class="rp-results"></div>
+    </section>
   </div></div>
   <script type="text/javascript">
   (function () {
@@ -91,96 +131,154 @@
           function () { throw new Error(fallback); });
       });
     }
-    function fill(select, items, value, label, current) {
+    var services = [
+      { name: 'Radarr', prefix: '.rp-', options: 'Options', url: 'RadarrUrl', key: 'ApiKey', profile: 'QualityProfileId', root: 'RootFolderPath' },
+      { name: 'Sonarr', prefix: '.rp-sonarr-', options: 'SonarrOptions', url: 'SonarrUrl', key: 'SonarrApiKey', profile: 'SonarrQualityProfileId', root: 'SonarrRootFolderPath', series: true }
+    ];
+    var saving = false;
+    var loadGeneration = 0;
+    var configuration;
+    function control(service, field) { return $(service.prefix + field); }
+    function connectionStatus(service, message) { control(service, service.series ? 'status' : 'radarr-status').textContent = message; }
+    function normalizeUrl(url) { return (url || '').trim().replace(/\/+$/, ''); }
+    function fill(select, items, value, label, current, empty) {
       select.textContent = '';
       items.forEach(function (item) { el('option', item[label], select).value = item[value]; });
+      if (!items.length) el('option', empty, select).value = '';
       if (items.some(function (item) { return String(item[value]) === String(current); })) select.value = current;
     }
+    function showOptions(service, options, profile, root) {
+      fill(control(service, 'profile'), options.profiles, 'id', 'name', profile, 'No quality profiles found');
+      fill(control(service, 'root'), options.rootFolders, 'path', 'path', root, 'No root folders found');
+    }
+    function resetOptions(service, profile, root) {
+      var profileField = control(service, 'profile');
+      var rootField = control(service, 'root');
+      profileField.textContent = rootField.textContent = '';
+      el('option', profile ? 'Saved profile' : 'Connect to load profiles', profileField).value = profile || '';
+      el('option', root || 'Connect to load root folders', rootField).value = root || '';
+    }
+    function busy() {
+      $('.rp-save').disabled = saving || !configuration || services.some(function (service) { return service.pending; });
+    }
     function save() {
-      return ApiClient.getPluginConfiguration(id).then(function (config) {
-        config.RadarrUrl = $('.rp-url').value.trim();
-        // A blank field keeps the saved key.
-        config.ApiKey = $('.rp-key').value.trim() || config.ApiKey || '';
-        config.QualityProfileId = Number($('.rp-profile').value || config.QualityProfileId || 0);
-        config.RootFolderPath = $('.rp-root').value || config.RootFolderPath || '';
-        config.SonarrUrl = $('.rp-sonarr-url').value.trim();
-        config.SonarrApiKey = $('.rp-sonarr-key').value.trim() || config.SonarrApiKey || '';
-        config.SonarrQualityProfileId = Number($('.rp-sonarr-profile').value || config.SonarrQualityProfileId || 0);
-        config.SonarrRootFolderPath = $('.rp-sonarr-root').value || config.SonarrRootFolderPath || '';
-        config.RetentionDays = Math.max(0, parseInt($('.rp-retention').value, 10) || 0);
-        config.MinSeeders = Math.max(0, parseInt($('.rp-seeders').value, 10) || 0);
-        config.PreferUsenet = $('.rp-usenet').checked;
-        config.PreferFresh = $('.rp-fresh').checked;
-        config.AutoRetry = $('.rp-autoretry').checked;
-        config.MaxRetries = Math.min(5, Math.max(0, parseInt($('.rp-retries').value, 10) || 0));
-        return ApiClient.updatePluginConfiguration(id, config);
+      var next = Object.assign({}, configuration);
+      services.forEach(function (service) {
+        var url = normalizeUrl(control(service, 'url').value);
+        var key = control(service, 'key').value.trim();
+        if (url && url !== normalizeUrl(next[service.url]) && !key) {
+          throw new Error('Enter the API key for the new ' + service.name + ' address.');
+        }
+        next[service.url] = url;
+        next[service.key] = url ? (key || next[service.key] || '') : '';
+        next[service.profile] = url ? Number(control(service, 'profile').value) : 0;
+        next[service.root] = url ? control(service, 'root').value : '';
       });
-    }
-    function loadOptions() {
-      return ApiClient.getPluginConfiguration(id).then(function (config) {
-        return api('Options').then(function (options) {
-          fill($('.rp-profile'), options.profiles, 'id', 'name', config.QualityProfileId);
-          fill($('.rp-root'), options.rootFolders, 'path', 'path', config.RootFolderPath);
-        });
-      });
-    }
-    function loadSonarrOptions() {
-      return ApiClient.getPluginConfiguration(id).then(function (config) {
-        return api('SonarrOptions').then(function (options) {
-          fill($('.rp-sonarr-profile'), options.profiles, 'id', 'name', config.SonarrQualityProfileId);
-          fill($('.rp-sonarr-root'), options.rootFolders, 'path', 'path', config.SonarrRootFolderPath);
+      next.RetentionDays = Number($('.rp-retention').value || 0);
+      next.MinSeeders = Number($('.rp-seeders').value || 0);
+      next.PreferUsenet = $('.rp-usenet').checked;
+      next.PreferFresh = $('.rp-fresh').checked;
+      next.AutoRetry = $('.rp-autoretry').checked;
+      next.MaxRetries = Number($('.rp-retries').value || 0);
+      return ApiClient.updatePluginConfiguration(id, next).then(function () {
+        configuration = next;
+        services.forEach(function (service) {
+          control(service, 'key').value = '';
+          control(service, 'key').placeholder = next[service.key] ? 'Saved. Leave blank to keep it.' : '';
         });
       });
     }
     page.addEventListener('pageshow', function () {
+      var mine = ++loadGeneration;
+      configuration = null;
+      busy();
+      $('.rp-save-status').textContent = '';
+      api('Preferences').then(function (preferences) {
+        if (mine !== loadGeneration || !preferences.version) return;
+        $('.rp-version').textContent = 'v' + preferences.version;
+        $('.rp-version').hidden = false;
+      }).catch(function () {});
       ApiClient.getPluginConfiguration(id).then(function (config) {
-        $('.rp-url').value = config.RadarrUrl || '';
-        $('.rp-sonarr-url').value = config.SonarrUrl || '';
+        if (mine !== loadGeneration) return;
+        configuration = config;
         $('.rp-retention').value = config.RetentionDays === undefined ? 3000 : config.RetentionDays;
         $('.rp-seeders').value = config.MinSeeders === undefined ? 5 : config.MinSeeders;
         $('.rp-usenet').checked = config.PreferUsenet !== false;
         $('.rp-fresh').checked = config.PreferFresh !== false;
         $('.rp-autoretry').checked = config.AutoRetry !== false;
         $('.rp-retries').value = config.MaxRetries === undefined ? 2 : config.MaxRetries;
-        // The saved key is never put back into the page.
-        $('.rp-key').value = '';
-        $('.rp-key').placeholder = config.ApiKey ? 'Saved. Leave blank to keep it.' : '';
-        $('.rp-sonarr-key').value = '';
-        $('.rp-sonarr-key').placeholder = config.SonarrApiKey ? 'Saved. Leave blank to keep it.' : '';
-        var ready = config.RadarrUrl && config.ApiKey && config.QualityProfileId && config.RootFolderPath;
-        $('.rp-settings').classList.toggle('hide', Boolean(ready));
-        if (config.RadarrUrl && config.ApiKey) loadOptions().catch(function (e) { status(e.message); });
-        if (config.SonarrUrl && config.SonarrApiKey) loadSonarrOptions().catch(function () {});
-      });
-    });
-    $('.rp-toggle').addEventListener('click', function () { $('.rp-settings').classList.toggle('hide'); });
-    $('.rp-connect').addEventListener('click', function () {
-      status('Connecting to Radarr…');
-      ApiClient.getPluginConfiguration(id).then(function (previous) {
-        var before = JSON.parse(JSON.stringify(previous));
-        return save().then(loadOptions)
-          .then(function () { status('Connected. Pick a profile and folder, then Save.'); })
-          .catch(function (e) {
-            status(e.message);
-            if (before.RadarrUrl && before.ApiKey) return ApiClient.updatePluginConfiguration(id, before);
+        services.forEach(function (service) {
+          var revision = ++service.revision;
+          control(service, 'url').value = config[service.url] || '';
+          control(service, 'key').value = '';
+          control(service, 'key').placeholder = config[service.key] ? 'Saved. Leave blank to keep it.' : '';
+          resetOptions(service, config[service.profile], config[service.root]);
+          connectionStatus(service, '');
+          if (!config[service.url] || !config[service.key]) return;
+          api(service.options).then(function (options) {
+            if (mine === loadGeneration && revision === service.revision) {
+              showOptions(service, options, config[service.profile], config[service.root]);
+            }
+          }).catch(function (e) {
+            if (mine === loadGeneration && revision === service.revision) connectionStatus(service, e.message);
           });
+        });
+        busy();
+      }).catch(function () {
+        if (mine === loadGeneration) $('.rp-save-status').textContent = 'Could not load settings.';
       });
     });
-    $('.rp-sonarr-connect').addEventListener('click', function () {
-      status('Connecting to Sonarr…');
-      ApiClient.getPluginConfiguration(id).then(function (previous) {
-        var before = JSON.parse(JSON.stringify(previous));
-        return save().then(loadSonarrOptions)
-          .then(function () { status('Connected to Sonarr. Pick a profile and folder, then Save.'); })
-          .catch(function (e) {
-            status(e.message);
-            if (before.SonarrUrl && before.SonarrApiKey) return ApiClient.updatePluginConfiguration(id, before);
-          });
+    services.forEach(function (service) {
+      service.revision = 0;
+      var urlField = control(service, 'url');
+      var keyField = control(service, 'key');
+      var connect = control(service, 'connect');
+      urlField.addEventListener('input', function () {
+        service.revision++;
+        var same = configuration && normalizeUrl(urlField.value) === normalizeUrl(configuration[service.url]);
+        resetOptions(service, same && configuration[service.profile], same && configuration[service.root]);
+        connectionStatus(service, '');
+      });
+      keyField.addEventListener('input', function () { service.revision++; connectionStatus(service, ''); });
+      connect.addEventListener('click', function () {
+        if (saving || service.pending || !configuration) return;
+        if (!urlField.reportValidity()) return;
+        var url = normalizeUrl(urlField.value);
+        if (!url) { connectionStatus(service, 'Enter the ' + service.name + ' address.'); return; }
+        var revision = ++service.revision;
+        service.pending = true;
+        connect.disabled = true;
+        busy();
+        connectionStatus(service, 'Connecting to ' + service.name + '…');
+        api('ConnectionOptions', { Url: url, ApiKey: keyField.value.trim(), IsSeries: Boolean(service.series) }).then(function (options) {
+          if (revision !== service.revision) return;
+          showOptions(service, options, control(service, 'profile').value, control(service, 'root').value);
+          connectionStatus(service, 'Connected. Pick a profile and folder, then Save.');
+        }).catch(function (e) {
+          if (revision === service.revision) connectionStatus(service, e.message);
+        }).then(function () {
+          service.pending = false;
+          connect.disabled = false;
+          busy();
+        });
       });
     });
-    $('.rp-save').addEventListener('click', function () {
-      save().then(function () { status('Saved.'); }).catch(function () { status('Could not save.'); });
+    $('.rp-settings').addEventListener('submit', function (event) {
+      event.preventDefault();
+      if ($('.rp-save').disabled) return;
+      saving = true;
+      busy();
+      $('.rp-save-status').textContent = 'Saving…';
+      Promise.resolve().then(save).then(function () {
+        $('.rp-save-status').textContent = 'Saved.';
+      }).catch(function (e) {
+        $('.rp-save-status').textContent = e.message || 'Could not save.';
+      }).then(function () {
+        saving = false;
+        busy();
+      });
     });
+    busy();
 
     $('.rp-search').addEventListener('submit', function (event) {
       event.preventDefault();
