@@ -26,7 +26,7 @@ async function ok(method, path, body) {
 // The release picker on Jellyfin's own search page, reached by typing like a user.
 async function searchPage(page) {
   const html = await (await fetch(base + '/web/')).text();
-  assert(/ReleasePicker\/search\.js\?v=1\.25\.2\.0/.test(html), 'versioned script must be injected into index.html');
+  assert(/ReleasePicker\/search\.js\?v=1\.25\.3\.0/.test(html), 'versioned script must be injected into index.html');
   const script = await fetch(base + '/ReleasePicker/search.js');
   assert.strictEqual(script.headers.get('cache-control'), 'no-cache');
   await page.evaluate(() => { location.hash = '#/search'; });
@@ -281,7 +281,7 @@ async function preview(page, ui) {
     await ui.locator('.rp-key').fill('testkey');
     await ui.locator('.rp-connect').click();
     await ui.getByText('Connected.').waitFor();
-    await ui.locator('.rp-version').getByText('v1.25.2', { exact: true }).waitFor();
+    await ui.locator('.rp-version').getByText('v1.25.3', { exact: true }).waitFor();
     const beforeSave = await ok('GET', `/Plugins/${pluginId}/Configuration`);
     assert(!beforeSave.ApiKey, 'testing the connection must leave the saved configuration alone');
     await ui.locator('.rp-save').click();
