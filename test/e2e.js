@@ -26,7 +26,7 @@ async function ok(method, path, body) {
 // The release picker on Jellyfin's own search page, reached by typing like a user.
 async function searchPage(page) {
   const html = await (await fetch(base + '/web/')).text();
-  assert(/ReleasePicker\/search\.js\?v=1\.25\.0\.0/.test(html), 'versioned script must be injected into index.html');
+  assert(/ReleasePicker\/search\.js\?v=1\.25\.1\.0/.test(html), 'versioned script must be injected into index.html');
   const script = await fetch(base + '/ReleasePicker/search.js');
   assert.strictEqual(script.headers.get('cache-control'), 'no-cache');
   await page.evaluate(() => { location.hash = '#/search'; });
@@ -263,13 +263,13 @@ async function preview(page, ui) {
     await ui.locator('.rp-key').fill('testkey');
     await ui.locator('.rp-connect').click();
     await ui.getByText('Connected.').waitFor();
-    // The failed Requests scenario exercises the manual replacement path.
-    await ui.locator('.rp-autoretry').uncheck();
     await ui.locator('.rp-save').click();
     await ui.getByText('Saved.').waitFor();
     const config = await ok('GET', `/Plugins/${pluginId}/Configuration`);
     assert.strictEqual(config.QualityProfileId, 4);
     assert.strictEqual(config.RootFolderPath, '/movies');
+    // The failed Requests scenario exercises the manual replacement path.
+    await ok('POST', `/Plugins/${pluginId}/Configuration`, { ...config, AutoRetry: false });
 
     await page.reload();
     await ui.locator('.rp-term').waitFor();
