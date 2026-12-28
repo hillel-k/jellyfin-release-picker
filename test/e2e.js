@@ -26,7 +26,7 @@ async function ok(method, path, body) {
 // The release picker on Jellyfin's own search page, reached by typing like a user.
 async function searchPage(page) {
   const html = await (await fetch(base + '/web/')).text();
-  assert(/ReleasePicker\/search\.js\?v=1\.24\.0\.0/.test(html), 'versioned script must be injected into index.html');
+  assert(/ReleasePicker\/search\.js\?v=1\.25\.0\.0/.test(html), 'versioned script must be injected into index.html');
   const script = await fetch(base + '/ReleasePicker/search.js');
   assert.strictEqual(script.headers.get('cache-control'), 'no-cache');
   await page.evaluate(() => { location.hash = '#/search'; });
@@ -44,6 +44,13 @@ async function searchPage(page) {
   await dialog.locator('.rp-grab').first().click();
   await dialog.getByText('Sent to download client').waitFor();
   await dialog.locator('.rp-watch', { hasText: 'Downloading · 50%' }).waitFor({ timeout: 20000 });
+  const duplicate = await ok('POST', '/ReleasePicker/Grab', { Guid: 'duplicate', IndexerId: 1, MediaId: 1, Title: 'Different release' });
+  assert.strictEqual(duplicate.state, 'active', 'a second request must reuse the active download');
+  const arrCalls = await (await fetch('http://127.0.0.1:7878/_log')).json();
+  assert.strictEqual(arrCalls.filter(call => call.route === 'POST release' && call.body.guid === 'good').length, 1);
+  assert(!arrCalls.some(call => call.route === 'POST release' && call.body.guid === 'duplicate'), 'duplicate submission must not reach Arr');
+  assert(await dialog.locator('.rp-grab').nth(1).isDisabled(), 'other rows stay locked while a download is active');
+
   await page.keyboard.press('Escape');
   assert.strictEqual(await dialog.count(), 0);
   assert.strictEqual(await page.locator('.rp-search-section').count(), 1, 'one section only');
@@ -153,9 +160,14 @@ async function preview(page, ui) {
   await page.screenshot({ path: 'preview/2-releases.png' });
   await dialog.locator('.rp-sort').selectOption('small');
   assert.deepStrictEqual(await sizes(), [2.5, 4.2, 6.8, 9.7, 18.4]);
-  await dialog.locator('[data-chip=fr]').click();
+  await dialog.getByRole('button', { name: 'Filters', exact: true }).click();
+  await dialog.locator('[data-chip=fr]').check();
   assert.deepStrictEqual(await sizes(), [4.2, 6.8]);
-  await dialog.locator('[data-chip=fr]').click();
+  await dialog.locator('[data-chip=multi]').check();
+  assert.deepStrictEqual(await sizes(), [4.2, 6.8], 'FR and MULTi are alternative audio filters');
+  await dialog.locator('[data-chip=fr]').uncheck();
+  assert.deepStrictEqual(await sizes(), [4.2]);
+  await dialog.locator('[data-chip=multi]').uncheck();
   await dialog.locator('.rp-max').selectOption('5');
   assert.deepStrictEqual(await sizes(), [2.5, 4.2]);
   await dialog.locator('.rp-max').selectOption('0');
@@ -163,6 +175,13 @@ async function preview(page, ui) {
   assert.deepStrictEqual(await sizes(), [1.1, 2.5, 4.2, 6.8, 9.7, 18.4]);
   await dialog.locator('[data-chip=hideJunk]').click();
   await dialog.locator('.rp-sort').selectOption('best');
+  await dialog.locator('.rp-text').fill('vostfr');
+  assert.match(await dialog.locator('.rp-best .rp-name').innerText(), /VOSTFR/);
+  await dialog.locator('.rp-text').fill('no matching release');
+  await dialog.locator('.rp-scroll .rp-reset').click();
+  assert.equal(await dialog.locator('[data-chip=hideJunk]').isChecked(), true);
+  await dialog.getByText('5 / 6 releases').waitFor();
+  await dialog.getByRole('button', { name: 'Filters', exact: true }).click();
   await page.setViewportSize({ width: 390, height: 800 });
   await page.screenshot({ path: 'preview/7-releases-phone.png' });
   await page.setViewportSize({ width: 1280, height: 900 });
@@ -175,12 +194,19 @@ async function preview(page, ui) {
   await page.screenshot({ path: 'preview/4-picker.png' });
   const request = (title, state, progress, release) =>
     ({ movieId: title.length, tmdbId: 42, title, year: 2020, state, progress, release, size: release ? 6.8e9 : null });
-  await page.route('**/ReleasePicker/Requests', json([
+  let recovery = 'retrySearching';
+  await page.route('**/ReleasePicker/Requests', route => json([
     request('Example Movie', 'downloading', 63, 'Example.Movie.2020.1080p.BluRay.x264-GROUP'),
-    request('Another Example', 'waiting', null, null),
-    request('Finished Example', 'downloaded', null, null)]));
+    { ...request('Another Example', 'downloadFailed', null, null), recovery },
+    request('Finished Example', 'downloaded', null, null)])(route));
   await page.evaluate(() => { location.hash = '#/home?requests=1'; });
-  await page.locator('#rpRequests .rr-item').nth(2).waitFor();
+  const recovering = page.locator('#rpRequests .rr-item', { hasText: 'Another Example' });
+  await recovering.getByText('Searching for a replacement…').waitFor();
+  assert.equal(await recovering.locator('.rr-choose').count(), 0, 'automatic recovery is the active path');
+  recovery = 'retryNoRelease';
+  await page.locator('#rpRequests .rp-refresh').click();
+  await recovering.getByText('No eligible replacement was found. Choose another release.').waitFor();
+  await recovering.locator('.rr-choose').waitFor();
   await page.screenshot({ path: 'preview/5-requests.png' });
   await page.locator('#rpRequests .rr-choose').first().click();
   await page.locator('.rp-dialog .rp-box').waitFor();
@@ -237,6 +263,8 @@ async function preview(page, ui) {
     await ui.locator('.rp-key').fill('testkey');
     await ui.locator('.rp-connect').click();
     await ui.getByText('Connected.').waitFor();
+    // The failed Requests scenario exercises the manual replacement path.
+    await ui.locator('.rp-autoretry').uncheck();
     await ui.locator('.rp-save').click();
     await ui.getByText('Saved.').waitFor();
     const config = await ok('GET', `/Plugins/${pluginId}/Configuration`);
@@ -253,12 +281,12 @@ async function preview(page, ui) {
     const dialog = page.locator('.rp-dialog');
     await dialog.getByText('2 / 2 releases').waitFor();
     assert.strictEqual(await dialog.locator('img[src="x"]').count(), 0, 'release titles must stay text');
-    await dialog.locator('.rp-grab').first().click();
-    await dialog.getByText('Sent to download client').waitFor();
     // A rejected release needs a second press, and its error shows on the row.
     await dialog.locator('.rp-grab').nth(1).click();
     await dialog.locator('.rp-grab').nth(1).click();
-    await dialog.locator('.rp-error', { hasText: 'Release not in cache' }).waitFor();
+    await dialog.locator('.rp-error', { hasText: 'Release refused by download client' }).waitFor();
+    assert(await dialog.locator('.rp-grab').nth(1).isDisabled(), 'immediately refused versions cannot be resubmitted from the same list');
+    assert(await dialog.locator('.rp-grab').first().isEnabled(), 'another release remains available');
     await dialog.locator('.rp-close').click();
     await searchPage(page);
     await requestsPage(page);
@@ -287,6 +315,6 @@ async function preview(page, ui) {
   assert.strictEqual(added[0].body.monitored, false);
   assert.strictEqual(added[0].body.addOptions.searchForMovie, false);
   assert.deepStrictEqual(added[0].body.tags, [7]);
-  assert.deepStrictEqual(log.find(e => e.route === 'POST release').body, { guid: 'good', indexerId: 1 });
+  assert.deepStrictEqual(log.find(e => e.route === 'POST release' && e.body.guid === 'good').body, { guid: 'good', indexerId: 1 });
   console.log('PASS');
 })().catch(e => { console.error(e); process.exit(1); });

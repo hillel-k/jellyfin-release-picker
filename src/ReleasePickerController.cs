@@ -12,7 +12,7 @@ public record AddRequest(int TmdbId);
 
 public record AddSeriesRequest(int TvdbId);
 
-public record GrabRequest(string Guid, int IndexerId);
+public record GrabRequest(string Guid, int IndexerId, int MediaId = 0, string? Title = null);
 
 public record AutoGrabRequest(int TmdbId = 0, int TvdbId = 0, bool IsSeries = false, int SeasonNumber = 1);
 
@@ -261,19 +261,20 @@ public class ReleasePickerController : ControllerBase
             return Task.FromResult<ActionResult>(BadRequest(new { error = "Invalid media id." }));
         }
 
+        if (request.IsSeries && request.SeasonNumber <= 0)
+        {
+            return Task.FromResult<ActionResult>(BadRequest(new { error = "Choose a season before using Download best." }));
+        }
+
         return Run(async () =>
         {
             var ensured = request.IsSeries ? await EnsureSeries(request.TvdbId) : await EnsureMovie(request.TmdbId);
             var id = ensured["id"]!.GetValue<int>();
-            var newlyAdded = ensured["newlyAdded"]?.GetValue<bool>() == true;
-
             JsonArray releases;
             Outcomes health;
             if (request.IsSeries)
             {
-                var query = request.SeasonNumber > 0
-                    ? $"release?seriesId={id}&seasonNumber={request.SeasonNumber}"
-                    : $"release?seriesId={id}";
+                var query = $"release?seriesId={id}&seasonNumber={request.SeasonNumber}";
                 var seriesTask = Sonarr(HttpMethod.Get, $"series/{id}");
                 var releasesTask = Sonarr(HttpMethod.Get, query);
                 var healthTask = PastOutcomes(id, true);
@@ -293,6 +294,11 @@ public class ReleasePickerController : ControllerBase
                     }
                 }
                 releases = SlimReleases(releasesTask.Result!.AsArray(), health, episodeCounts);
+                foreach (var partial in releases.Where(r => r?["fullSeason"]?.GetValue<bool>() != true
+                    || Ranking.Num(r?["seasonNumber"]) != request.SeasonNumber).ToList())
+                {
+                    releases.Remove(partial);
+                }
             }
             else
             {
@@ -303,30 +309,31 @@ public class ReleasePickerController : ControllerBase
                 releases = SlimReleases(releasesTask.Result!.AsArray(), health);
             }
 
-            var pick = Ranking.Pick(releases, health, Config);
-            if (pick is null)
+            string? refusal = null;
+            for (var attempt = 0; attempt < 3 && Ranking.Pick(releases, health, Config) is JsonNode pick; attempt++)
             {
-                if (newlyAdded)
+                try
                 {
-                    var ep = request.IsSeries ? $"series/{id}" : $"movie/{id}";
-                    await ArrCall(request.IsSeries, HttpMethod.Delete, $"{ep}?deleteFiles=false");
+                    var result = await DownloadCoordinator.Submit(request.IsSeries, id, Ranking.Text(pick["guid"]),
+                        (int)Ranking.Num(pick["indexerId"]), Ranking.Text(pick["title"]));
+                    var response = result.ToJson();
+                    response["id"] = id;
+                    response["protocol"] = Ranking.Text(pick["protocol"]);
+                    return response;
                 }
-                throw new RadarrException("No safe release found automatically. Try Choose release.");
+                catch (DownloadCoordinator.GrabRefusedException e)
+                {
+                    // Arr refused this candidate before queuing it. Try the next eligible release.
+                    refusal = e.Message;
+                    health.Failed.Add(Normalize(Ranking.Text(pick["title"])));
+                    releases.Remove(pick);
+                }
             }
 
-            await ArrCall(request.IsSeries, HttpMethod.Post, "release", new JsonObject
-            {
-                ["guid"] = Ranking.Text(pick["guid"]),
-                ["indexerId"] = (int)Ranking.Num(pick["indexerId"])
-            });
-
-            return new JsonObject
-            {
-                ["ok"] = true,
-                ["id"] = id,
-                ["title"] = Ranking.Text(pick["title"]),
-                ["protocol"] = Ranking.Text(pick["protocol"])
-            };
+            var guidance = request.IsSeries
+                ? "No eligible season pack could be sent. Open Choose release to review packs and individual episodes."
+                : "No eligible release could be sent automatically. Open Choose release to review the available versions.";
+            throw new RadarrException(refusal is null ? guidance : $"{guidance} {refusal}");
         });
     }
 
@@ -371,15 +378,7 @@ public class ReleasePickerController : ControllerBase
     });
 
     [HttpPost("SeriesGrab")]
-    public Task<ActionResult> SeriesGrab([FromBody] GrabRequest request) => Run(async () =>
-    {
-        await Sonarr(HttpMethod.Post, "release", new JsonObject
-        {
-            ["guid"] = request.Guid,
-            ["indexerId"] = request.IndexerId
-        });
-        return new JsonObject { ["ok"] = true };
-    });
+    public Task<ActionResult> SeriesGrab([FromBody] GrabRequest request) => SubmitGrab(request, true);
 
     private static JsonArray SlimReleases(JsonArray releases, Outcomes health, Dictionary<int, int>? episodeCounts = null)
     {
@@ -438,17 +437,7 @@ public class ReleasePickerController : ControllerBase
     {
         if (request.DeleteIfNew)
         {
-            var endpoint = request.IsSeries ? $"series/{request.Id}" : $"movie/{request.Id}";
-            var item = await ArrCall(request.IsSeries, HttpMethod.Get, endpoint);
-            var hasFile = request.IsSeries
-                ? (int)Ranking.Num(item?["statistics"]?["episodeFileCount"]) > 0
-                : item?["hasFile"]?.GetValue<bool>() == true;
-            var qParam = request.IsSeries ? $"seriesId={request.Id}" : $"movieId={request.Id}";
-            var queued = await ArrCall(request.IsSeries, HttpMethod.Get, $"queue/details?{qParam}") as JsonArray;
-            if (!hasFile && queued is not { Count: > 0 })
-            {
-                await ArrCall(request.IsSeries, HttpMethod.Delete, $"{endpoint}?deleteFiles=false");
-            }
+            await DownloadCoordinator.Abandon(request.IsSeries, request.Id);
         }
         return new JsonObject { ["ok"] = true };
     });
@@ -476,15 +465,10 @@ public class ReleasePickerController : ControllerBase
     });
 
     [HttpPost("Grab")]
-    public Task<ActionResult> Grab([FromBody] GrabRequest request) => Run(async () =>
-    {
-        await Radarr(HttpMethod.Post, "release", new JsonObject
-        {
-            ["guid"] = request.Guid,
-            ["indexerId"] = request.IndexerId
-        });
-        return new JsonObject { ["ok"] = true };
-    });
+    public Task<ActionResult> Grab([FromBody] GrabRequest request) => SubmitGrab(request, false);
+
+    private Task<ActionResult> SubmitGrab(GrabRequest request, bool isSeries) => Run(async () =>
+        (await DownloadCoordinator.Submit(isSeries, request.MediaId, request.Guid, request.IndexerId, request.Title)).ToJson());
 
     [HttpGet("Queue")]
     public Task<ActionResult> Queue([FromQuery] int movieId) =>
@@ -549,7 +533,7 @@ public class ReleasePickerController : ControllerBase
             var type = latest?["eventType"]?.ToString();
             var failure = item is null && type is "downloadFailed" or "downloadIgnored" ? latest : null;
             var state = failure is not null ? "downloadFailed" : State(item, hasFile);
-            if (item is null && !hasFile && type == "grabbed")
+            if (item is null && (isSonarr || !hasFile) && type == "grabbed")
             {
                 var recent = DateTimeOffset.TryParse(latest!["date"]?.ToString(), out var when)
                     && DateTimeOffset.UtcNow - when < TimeSpan.FromMinutes(10);
@@ -627,10 +611,13 @@ public class ReleasePickerController : ControllerBase
                 ["hasFile"] = hasFile,
                 ["monitored"] = media["monitored"]?.DeepClone(),
                 ["state"] = state,
+                ["recovery"] = failure is null ? null : RetryWorker.Phase(isSonarr, failure, Config, now),
                 ["queueId"] = item?["id"]?.DeepClone(),
                 ["grabHistoryId"] = grab?["id"]?.DeepClone(),
                 ["progress"] = progress,
                 ["release"] = (item?["title"] ?? latest?["sourceTitle"])?.DeepClone(),
+                ["releaseAt"] = (item?["added"] ?? latest?["date"])?.DeepClone(),
+                ["seasonNumber"] = (item?["seasonNumber"] ?? latest?["data"]?["seasonNumber"])?.DeepClone(),
                 ["protocol"] = item?["protocol"]?.DeepClone(),
                 ["clientState"] = item is null ? null : string.Join(" / ", new[] { item["status"]?.ToString(), item["trackedDownloadState"]?.ToString() }.Where(x => !string.IsNullOrEmpty(x))),
                 ["speed"] = speed is double rate ? JsonValue.Create(rate) : null,
@@ -796,7 +783,8 @@ public class ReleasePickerController : ControllerBase
 
             var history = historyTask.Result;
             var broken = history.Where(r => r["eventType"]?.ToString() == "downloadFailed").ToList();
-            failed.UnionWith(broken.Select(r => Normalize(r["sourceTitle"]?.ToString())));
+            var idKey = sonarr ? "seriesId" : "movieId";
+            failed.UnionWith(broken.Where(r => Ranking.Num(r[idKey]) == itemId).Select(r => Normalize(r["sourceTitle"]?.ToString())));
             var brokenJobs = broken.Select(r => r["downloadId"]?.ToString()).Where(d => !string.IsNullOrEmpty(d)).ToHashSet();
             foreach (var grab in history.Where(r => r["eventType"]?.ToString() == "grabbed"))
             {
@@ -953,8 +941,7 @@ public class ReleasePickerController : ControllerBase
             ? Task.FromResult<ActionResult>(BadRequest(new { error = "Invalid queue id." }))
             : Run(async () =>
     {
-        var blocklist = request.Blocklist ? "true" : "false";
-        await ArrCall(request.IsSeries, HttpMethod.Delete, $"queue/{request.QueueId}?removeFromClient=true&blocklist={blocklist}&skipRedownload=true");
+        await DownloadCoordinator.Cancel(request.IsSeries, request.QueueId, request.Blocklist);
         return new JsonObject { ["ok"] = true };
     });
 
@@ -1097,6 +1084,10 @@ public class ReleasePickerController : ControllerBase
         {
             return Content((await action())?.ToJsonString() ?? "null", "application/json");
         }
+        catch (DownloadCoordinator.GrabRefusedException e)
+        {
+            return Error(e.Message, e.Expired ? "releaseExpired" : "releaseRefused");
+        }
         catch (RadarrException e)
         {
             return Error(e.Message);
@@ -1111,9 +1102,15 @@ public class ReleasePickerController : ControllerBase
         }
     }
 
-    private ContentResult Error(string message)
+    private ContentResult Error(string message, string? code = null)
     {
-        var result = Content(new JsonObject { ["error"] = message }.ToJsonString(), "application/json");
+        var body = new JsonObject { ["error"] = message };
+        if (code is not null)
+        {
+            body["code"] = code;
+        }
+
+        var result = Content(body.ToJsonString(), "application/json");
         result.StatusCode = 502;
         return result;
     }
@@ -1124,7 +1121,7 @@ public class ReleasePickerController : ControllerBase
     internal static Task<JsonNode?> Sonarr(HttpMethod method, string path, JsonNode? body = null) =>
         ArrCall(true, method, path, body);
 
-    internal static async Task<JsonNode?> ArrCall(bool sonarr, HttpMethod method, string path, JsonNode? body = null)
+    internal static async Task<JsonNode?> ArrCall(bool sonarr, HttpMethod method, string path, JsonNode? body = null, CancellationToken cancellationToken = default)
     {
         var baseUrl = sonarr ? Config.SonarrUrl : Config.RadarrUrl;
         var apiKey = sonarr ? Config.SonarrApiKey : Config.ApiKey;
@@ -1143,11 +1140,11 @@ public class ReleasePickerController : ControllerBase
             message.Content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json");
         }
 
-        using var response = await Http.SendAsync(message);
-        var text = await response.Content.ReadAsStringAsync();
+        using var response = await Http.SendAsync(message, cancellationToken);
+        var text = await response.Content.ReadAsStringAsync(cancellationToken);
         if (!response.IsSuccessStatusCode)
         {
-            throw new RadarrException($"{name} answered {(int)response.StatusCode}. {Detail(text)}");
+            throw new RadarrException($"{name} answered {(int)response.StatusCode}. {Detail(text)}", (int)response.StatusCode);
         }
 
         return string.IsNullOrWhiteSpace(text) ? null : JsonNode.Parse(text);
@@ -1167,5 +1164,8 @@ public class ReleasePickerController : ControllerBase
         }
     }
 
-    internal sealed class RadarrException(string message) : Exception(message);
+    internal sealed class RadarrException(string message, int? statusCode = null) : Exception(message)
+    {
+        internal int? StatusCode { get; } = statusCode;
+    }
 }

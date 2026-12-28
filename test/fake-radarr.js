@@ -36,7 +36,7 @@ http.createServer((req, res) => {
       { guid: 'good', downloadUrl: 'http://secret', indexerId: 1, title: 'Test.Movie.2020.1080p', size: 8e9, indexer: 'Fake', protocol: 'torrent', seeders: 12, quality: { quality: { name: 'Bluray-1080p' } } },
       { guid: 'bad', indexerId: 1, title: '<img src=x onerror=alert(1)>', size: 1e9, indexer: 'Fake', protocol: 'usenet', rejected: true, rejections: ['Not wanted'] }]);
     if (route === 'POST release') {
-      if (JSON.parse(body).guid !== 'good') return send(404, { message: 'Release not in cache' });
+      if (JSON.parse(body).guid !== 'good') return send(422, { message: 'Release refused by download client' });
       queue[0] = { id: 11, movieId: 1, title: 'Test.Movie.2020.1080p', status: 'downloading', size: 8e9, sizeleft: 4e9 };
       return send(200, {});
     }

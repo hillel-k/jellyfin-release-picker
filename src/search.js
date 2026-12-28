@@ -25,9 +25,11 @@
     sort: ['Sort by', 'Trier par'], best: ['Best match', 'Meilleur choix'], french: ['French first', 'Français d’abord'],
     small: ['Smallest first', 'Plus petits'], large: ['Largest first', 'Plus gros'], seeders: ['Most seeders', 'Plus de sources'], newest: ['Newest', 'Plus récents'],
     hideJunk: ['Hide CAM, disc, 3D', 'Masquer CAM, disque, 3D'], accepted: ['Accepted only', 'Acceptées seulement'],
-    anySize: ['Any size', 'Toute taille'], filter: ['Filter by name', 'Filtrer par nom'], releases: ['releases', 'versions'],
+    filters: ['Filters', 'Filtres'], language: ['Audio', 'Audio'], resolution: ['Resolution', 'Résolution'],
+    protocol: ['Protocol', 'Protocole'], availability: ['Availability', 'Disponibilité'],
+    maxSize: ['Maximum size', 'Taille maximale'], anySize: ['Any size', 'Toute taille'], filter: ['Filter by name', 'Filtrer par nom'], releases: ['releases', 'versions'],
     more: ['Show more', 'Afficher plus'], reset: ['Reset filters', 'Réinitialiser les filtres'], noMatch: ['Nothing matches these filters.', 'Rien ne correspond à ces filtres.'],
-    closest: ['Closest match', 'Le plus proche'], rejected: ['Rejected by Radarr', 'Refusée par Radarr'],
+    rejected: ['Rejected by Radarr', 'Refusée par Radarr'],
     banner: ['rejected by your Radarr profile. Main reasons:', 'refusées par votre profil Radarr. Raisons principales :'],
     seed: ['seeders', 'sources'], days: ['days old', 'jours'], size: ['GB', 'Go'],
     attention: ['Needs attention', 'À vérifier'], progress: ['In progress', 'En cours'], waiting: ['Waiting for a release', 'Version à choisir'], done: ['Downloaded', 'Terminés'],
@@ -66,9 +68,25 @@
     chkLowUsenet: ['Many Usenet downloads fail. Missing articles at a single provider are the usual cause: add a second provider on another backbone, and keep SABnzbd outside the VPN.', 'Beaucoup de téléchargements Usenet échouent. La cause habituelle est un fournisseur unique qui manque d’articles : ajoutez un second fournisseur sur un autre backbone et gardez SABnzbd hors du VPN.'],
     chkNote: ['Radarr can test that SABnzbd and your indexers answer, but not your Usenet provider. The success rate is the best sign of its health. Speed is measured from grab to import, so it includes queue time and unpacking.', 'Radarr peut tester que SABnzbd et vos indexeurs répondent, mais pas votre fournisseur Usenet. Le taux de réussite est le meilleur indice de sa santé. La vitesse est mesurée de l’envoi à l’import, donc elle inclut l’attente et la décompression.'],
     usenet: ['Usenet', 'Usenet'], torrent: ['Torrent', 'Torrent'],
+    retryWaiting: ['Automatic retry is waiting for the download client.', 'La relance automatique attend le client de téléchargement.'],
+    retrySearching: ['Searching for a replacement…', 'Recherche d’une autre version…'],
+    retrySubmitted: ['Replacement sent. Waiting for it to appear in the queue…', 'Autre version envoyée. En attente dans la file…'],
+    retryChecking: ['Checking whether the replacement reached the queue…', 'Vérification de l’envoi de l’autre version…'],
+    retryLimit: ['Automatic retries are used up. Choose another release.', 'Plus de relances automatiques. Choisissez une autre version.'],
+    retryNoRelease: ['No eligible replacement was found. Choose another release.', 'Aucun remplacement compatible trouvé. Choisissez une autre version.'],
+    importedWaiting: ['Imported. Waiting for Jellyfin to find the movie…', 'Importé. En attente de détection par Jellyfin…'],
+    readyInLibrary: ['Ready in Jellyfin', 'Disponible dans Jellyfin'],
+    checkLibrary: ['Check Jellyfin library', 'Vérifier la bibliothèque Jellyfin'],
+    trackingUnavailable: ['Status update failed. Checking again…', 'Échec de la mise à jour. Nouvelle vérification…'],
+    trackingPaused: ['Live tracking ended. Open Requests for the latest status.', 'Le suivi est terminé. Ouvrez Demandes pour voir l’état actuel.'],
+    grabRefused: ['Release refused. Choose another version.', 'Version refusée. Choisissez une autre version.'],
+    refused: ['Refused', 'Refusée'],
     expired: ['This list may have expired. Search again.', 'Cette liste a peut-être expiré. Relancez la recherche.'],
     unsure: ['Radarr did not answer in time. Check Requests before retrying.', 'Radarr n’a pas répondu à temps. Vérifiez Demandes avant de réessayer.'],
     next: ['Choose another release', 'Choisir une autre version'], view: ['View in Requests', 'Voir dans Demandes'],
+    submitUnknown: ['Submission unconfirmed. Checking the download queue…', 'Envoi non confirmé. Vérification de la file…'],
+    activeDownload: ['A download is already queued for this title.', 'Un téléchargement est déjà en file pour ce titre.'],
+    replaceDownload: ['Cancel, block and choose another release', 'Annuler, bloquer et choisir une autre version'],
     watching: ['Following the download…', 'Suivi du téléchargement…'], seconds: ['s elapsed', 's écoulées'],
     sentState: ['Sent, not in the queue yet', 'Envoyé, pas encore dans la file'], lost: ['Disappeared from the download client', 'Disparu du client de téléchargement'],
     cancel: ['Cancel download', 'Annuler'], cancelBlock: ['Cancel and block this release', 'Annuler et bloquer cette version'],
@@ -79,6 +97,24 @@
     ignored: ['Download ignored', 'Téléchargement ignoré'], deleted: ['File deleted', 'Fichier supprimé'], renamed: ['File renamed', 'Fichier renommé']
   };
   function t(key) { return WORDS[key] ? WORDS[key][FR ? 1 : 0] : key; }
+
+  function recovering(phase) {
+    return ['retryWaiting', 'retrySearching', 'retrySubmitted', 'retryChecking'].indexOf(phase) >= 0;
+  }
+  function jellyfinItem(movie) {
+    return ApiClient.getItems(ApiClient.getCurrentUserId(), {
+      searchTerm: movie.title,
+      IncludeItemTypes: movie.isSeries ? 'Series' : 'Movie',
+      Recursive: true,
+      Fields: 'ProviderIds'
+    }).then(function (result) {
+      return (result.Items || []).find(function (i) {
+        return i.ProviderIds && (movie.isSeries
+          ? String(i.ProviderIds.Tvdb) === String(movie.tvdbId)
+          : String(i.ProviderIds.Tmdb) === String(movie.tmdbId));
+      });
+    });
+  }
 
   function el(tag, text, parent, className) {
     var node = document.createElement(tag);
@@ -129,9 +165,17 @@
     var options = { url: ApiClient.getUrl('ReleasePicker/' + path), type: body ? 'POST' : 'GET', dataType: 'json' };
     if (body) { options.data = JSON.stringify(body); options.contentType = 'application/json'; }
     return ApiClient.ajax(options).catch(function (response) {
-      if (!response || !response.json) throw new Error(t('failed'));
+      if (!response || !response.json) {
+        var error = new Error(t('failed'));
+        error.transport = true;
+        throw error;
+      }
       return response.json().then(
-        function (data) { throw new Error(data.error || t('failed')); },
+        function (data) {
+          var error = new Error(data.error || t('failed'));
+          error.code = data.code;
+          throw error;
+        },
         function () { throw new Error(t('failed')); });
     });
   }
@@ -182,33 +226,43 @@
     '.rp-poster{width:56px;aspect-ratio:2/3;object-fit:cover;border-radius:6px;flex:0 0 auto;background:var(--raised)}',
 
     /* Picker */
-    '.rp-overlay{position:fixed;inset:0;z-index:1200;background:rgba(0,0,0,.76);backdrop-filter:blur(8px);display:flex;align-items:center;justify-content:center;padding:12px}',
-    '.rp-box{display:flex;flex-direction:column;width:min(1060px,96vw);height:min(880px,92vh);background:var(--surface);border:1px solid rgba(255,255,255,.12);border-radius:14px;overflow:hidden;box-shadow:0 28px 80px rgba(0,0,0,.65)}',
-    '.rp-head{padding:16px 20px 14px;border-bottom:1px solid var(--line);background:rgba(255,255,255,.02)}',
-    '.rp-title{display:flex;align-items:center;gap:12px}.rp-title .rp-poster{width:42px;border-radius:6px;box-shadow:0 4px 12px rgba(0,0,0,.4)}.rp-title h2{flex:1;min-width:0;margin:0;font-size:18px;font-weight:600;letter-spacing:-.01em}',
-    '.rp-status:not(:empty){margin-top:8px;color:var(--muted);font-size:13px}.rp-watch{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-top:10px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:rgba(0,164,220,.06)}.rp-watch-info{flex:1;min-width:200px}.rp-watch-msg{font-size:13px;font-weight:500}.rp-watch progress{display:block;width:100%;height:5px;margin-top:6px;appearance:none;border:0;border-radius:999px;overflow:hidden;background:var(--raised)}.rp-watch progress::-webkit-progress-bar{background:var(--raised)}.rp-watch progress::-webkit-progress-value{background:var(--accent)}.rp-watch progress::-moz-progress-bar{background:var(--accent)}.rp-view-requests{margin-left:auto}',
-    '.rp-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px}',
-    '.rp-group{display:inline-flex;flex-wrap:wrap;gap:6px;border:0}',
-    '.rp-chip,.rp-field{height:32px;margin:0;padding:0 11px;font:inherit;font-size:12.5px;color:var(--text);background:rgba(255,255,255,.04);border:1px solid var(--line);border-radius:999px;cursor:pointer;transition:background .15s,border-color .15s,color .15s}',
+    '.rp-overlay{position:fixed;inset:0;z-index:1200;background:rgba(0,0,0,.76);backdrop-filter:blur(8px);display:flex;align-items:center;justify-content:center;padding:24px}',
+    '.rp-box{box-sizing:border-box;display:flex;flex-direction:column;width:min(1040px,100%);height:min(800px,100%);background:var(--surface);border:1px solid rgba(255,255,255,.12);border-radius:16px;overflow:hidden;box-shadow:0 24px 80px rgba(0,0,0,.65)}',
+    '.rp-head,.rp-scroll{--rp-inset:24px;padding-inline:var(--rp-inset)}',
+    '.rp-head{padding-block:20px 16px;border-bottom:1px solid var(--line);background:rgba(255,255,255,.02)}',
+    '.rp-title{display:flex;align-items:flex-start;gap:12px}.rp-title .rp-poster{width:40px;border-radius:8px;box-shadow:0 4px 12px rgba(0,0,0,.4)}.rp-title-copy{flex:1;min-width:0;align-self:center}',
+    '.rp-title h2{margin:0;font-size:24px;line-height:28px;font-weight:650;letter-spacing:-.02em;overflow-wrap:anywhere}.rp-title-context{margin-top:4px;color:var(--muted);font-size:13px;line-height:20px}',
+    '.rp-box .ui-btn{box-sizing:border-box;height:40px;padding-inline:12px}.rp-box .ui-btn.ui-icon{width:40px;padding-inline:0}.rp-box .rp-close{margin-inline-end:-8px}',
+    '.rp-status:not(:empty){margin-top:8px;color:var(--muted);font-size:13px}.rp-watch{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:8px;padding:8px 12px;border:1px solid var(--line);border-radius:8px;background:rgba(0,164,220,.06)}.rp-watch-info{flex:1;min-width:200px}.rp-watch-msg{font-size:13px;font-weight:500}.rp-watch progress{display:block;width:100%;height:4px;margin-top:4px;appearance:none;border:0;border-radius:999px;overflow:hidden;background:var(--raised)}.rp-watch progress::-webkit-progress-bar{background:var(--raised)}.rp-watch progress::-webkit-progress-value{background:var(--accent)}.rp-watch progress::-moz-progress-bar{background:var(--accent)}.rp-view-requests{margin-left:auto}',
+    '.rp-bar[hidden]{display:none}.rp-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:12px}',
+    '.rp-filter-panel{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,152px),1fr));gap:12px 16px;margin-top:8px;padding:12px;background:var(--raised);border:1px solid var(--line);border-radius:12px;max-height:min(32dvh,224px);overflow:auto}',
+    '.rp-filter-panel[hidden]{display:none}.rp-filter-panel fieldset{min-width:0;margin:0;padding:0;border:0}',
+    '.rp-filter-panel legend,.rp-filter-caption{display:block;margin-bottom:4px;padding:0;color:var(--muted);font-size:12px;font-weight:600;line-height:16px}',
+    '.rp-filter-option{display:flex;align-items:center;gap:8px;min-height:32px;font-size:13px;cursor:pointer}',
+    '.rp-filter-option input{width:16px;height:16px;margin:0;accent-color:var(--accent)}',
+    '.rp-filter-size .rp-reset{display:flex;margin-top:8px}',
+    '.rp-filters[aria-expanded=true],.rp-filters[data-active]{border-color:#4496ae;background:rgba(0,164,220,.12)}',
+    '.rp-chip,.rp-field{box-sizing:border-box;height:32px;margin:0;padding:0 12px;font:inherit;font-size:13px;color:var(--text);background:rgba(255,255,255,.04);border:1px solid var(--line);border-radius:999px;cursor:pointer;transition:background .15s,border-color .15s,color .15s}',
     '.rp-chip:hover{background:rgba(255,255,255,.09);border-color:rgba(255,255,255,.22)}',
-    '.rp-chip small{margin-left:5px;color:var(--muted);font-size:11px}.rp-chip[aria-pressed=true]{background:rgba(0,164,220,.2);border-color:rgba(0,164,220,.6);color:#fff;font-weight:600}.rp-chip[aria-pressed=true] small{color:rgba(255,255,255,.8)}',
-    '.rp-field{border-radius:8px;height:34px;padding:0 10px}.rp-field option{background:var(--raised)}.rp-text{flex:1;min-width:150px;cursor:text}',
-    '.rp-count{margin-left:auto;color:var(--muted);font-size:12.5px;font-variant-numeric:tabular-nums}',
-    '.rp-scroll{flex:1;overflow:auto;padding:8px 20px 20px}',
-    '.rp-colhead,.rp-release{display:grid;grid-template-columns:minmax(0,1fr) 124px 168px 132px;column-gap:14px;align-items:center}',
-    '.rp-colhead{position:sticky;top:0;z-index:1;padding:8px 14px;margin:0 -14px;background:var(--surface);border-bottom:1px solid var(--line);color:var(--muted);font-size:11.5px;font-weight:600;text-transform:uppercase;letter-spacing:.04em}',
-    '.rp-release{margin-top:8px;padding:12px 14px;border:1px solid var(--line);border-radius:10px;background:rgba(255,255,255,.025);transition:background .15s,border-color .15s}',
+    '.rp-chip small{margin-left:4px;color:var(--muted);font-size:11px}.rp-chip[aria-pressed=true]{background:rgba(0,164,220,.2);border-color:rgba(0,164,220,.6);color:#fff;font-weight:600}.rp-chip[aria-pressed=true] small{color:rgba(255,255,255,.8)}',
+    '.rp-field{border-radius:8px;height:40px}.rp-field option{background:var(--raised)}.rp-text{flex:1;min-width:160px;cursor:text}.rp-sort{min-width:0;max-width:100%}',
+    '.rp-count{display:block;margin-top:12px;color:var(--muted);font-size:12px;line-height:16px;font-variant-numeric:tabular-nums}',
+    '.rp-scroll{flex:1;min-height:0;overflow:auto;scrollbar-gutter:stable;padding-block:0 24px}',
+    '.rp-colhead,.rp-release{display:grid;grid-template-columns:minmax(0,1fr) 120px minmax(124px,168px) 128px;column-gap:16px;align-items:center;padding-inline:12px;border:1px solid transparent}',
+    '.rp-colhead{position:sticky;top:0;z-index:1;padding-block:12px 8px;background:var(--surface);color:var(--muted);font-size:12px;font-weight:600;line-height:16px}',
+    '.rp-release{margin-top:8px;padding-block:12px;border-color:var(--line);border-radius:12px;background:rgba(255,255,255,.025);transition:background .15s,border-color .15s}',
     '.rp-release:hover{background:rgba(255,255,255,.05);border-color:rgba(255,255,255,.18)}',
     '.rp-release.rp-best{border-color:rgba(0,164,220,.48);background:rgba(0,164,220,.08)}',
-    '.rp-release .rp-grab{width:100%;height:34px;font-size:13px;border-radius:8px}',
-    '.rp-release .rp-grab .material-icons{font-size:17px}',
-    '.rp-main{min-width:0}.rp-line{display:flex;flex-wrap:wrap;gap:6px;align-items:center}.rp-spec{margin-right:2px;font-weight:600;font-size:13.5px}',
-    '.rp-name{display:block;width:100%;margin:4px 0 0;padding:0;text-align:left;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11.5px;color:var(--muted);background:none;border:0;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+    '.rp-box .ui-btn.rp-grab{width:100%;font-size:13px}.rp-release .rp-grab .material-icons{font-size:16px}',
+    '.rp-box .rp-grab.button-submit{background:#087594;border-color:#087594}',
+    '.rp-main{min-width:0}.rp-line{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center}.rp-spec{font-weight:650;font-size:14px;line-height:20px}',
+    '.rp-box .ui-badge{box-sizing:border-box;min-height:20px;padding:0 8px;border-radius:4px;line-height:16px}',
+    '.rp-name{display:block;width:100%;margin:4px 0 0;padding:0;text-align:left;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;line-height:16px;color:var(--muted);background:none;border:0;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
     '.rp-name:hover{color:var(--text)}.rp-name[aria-expanded=true]{white-space:normal;overflow-wrap:anywhere}',
-    '.rp-num strong{display:block;font-weight:600;font-variant-numeric:tabular-nums}.rp-num span,.rp-why{display:block;color:var(--muted);font-size:12px}',
-    '.rp-state{font-size:13px}.rp-state details{font-size:12px;color:var(--muted)}.rp-state summary{cursor:pointer}',
+    '.rp-num strong{display:block;font-weight:600;line-height:20px;font-variant-numeric:tabular-nums}.rp-num span,.rp-why{display:block;color:var(--muted);font-size:12px;line-height:16px;overflow-wrap:anywhere}',
+    '.rp-state{font-size:13px;line-height:20px}.rp-state details{font-size:12px;line-height:16px;color:var(--muted);overflow-wrap:anywhere}.rp-state summary{cursor:pointer}',
     '.rp-error:not(:empty){margin-top:4px;color:var(--bad);font-size:12px}',
-    '.rp-foot{margin-top:14px;color:var(--muted);font-size:12px}.rp-intro{margin:16px 0 0;color:var(--muted)}',
+    '.rp-foot{margin-top:16px;color:var(--muted);font-size:12px}.rp-intro{margin:16px 0 0;color:var(--muted)}',
     '@keyframes rpPulse{0%,100%{opacity:.45}50%{opacity:.85}}',
     '.rp-skel-row{height:68px;margin-top:8px;border-radius:10px;background:rgba(255,255,255,.05);border:1px solid var(--line);animation:rpPulse 1.3s ease-in-out infinite}',
 
@@ -274,9 +328,9 @@
     '.rp-nav{display:inline-flex;align-items:center;gap:.35em;color:inherit;text-decoration:none;cursor:pointer}',
 
     '@media (max-width:700px){',
-    '.rp-box{width:100vw;height:100dvh;border:0;border-radius:0}.rp-head,.rp-scroll{padding-left:12px;padding-right:12px}.rp-title .rp-poster{display:none}',
-    '.rp-head .rp-bar{flex-wrap:wrap;gap:6px}.rp-count{margin-left:0}',
-    '.rp-colhead{display:none}.rp-release{grid-template-columns:minmax(0,1fr) minmax(0,1fr);row-gap:8px}.rp-release>.rp-main,.rp-release>.ui-btn{grid-column:1/-1}.rp-release .ui-btn{height:44px}.rp-release .ui-btn.ui-icon:not(.rp-armed){width:100%;justify-self:stretch}.rp-release .ui-btn.ui-icon .ui-label{position:static;width:auto;height:auto;overflow:visible;clip:auto}.rp-release .ui-btn.ui-icon{gap:8px}',
+    '.rp-overlay{padding:0}.rp-box{width:100%;height:100dvh;border:0;border-radius:0}.rp-head,.rp-scroll{--rp-inset:16px}.rp-head{padding-block:16px 12px}.rp-scroll{padding-top:4px}.rp-title .rp-poster{display:none}.rp-title h2{font-size:20px;line-height:24px}',
+    '.rp-box .ui-btn,.rp-box .rp-field{height:44px}.rp-box .ui-btn.ui-icon{width:44px}.rp-bar .rp-text{flex-basis:100%}.rp-sort{flex:1}.rp-filter-option{min-height:36px}',
+    '.rp-colhead{display:none}.rp-release{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px 12px}.rp-release>.rp-main,.rp-release>.ui-btn{grid-column:1/-1}',
     '.rr-item,.rr-film{grid-template-columns:48px minmax(0,1fr);row-gap:8px;padding:12px}.rr-item .rp-poster{width:48px;align-self:start}.rr-actions{grid-column:1/-1;flex-direction:row;flex-wrap:wrap}',
     '.rr-film{grid-template-columns:40px minmax(0,1fr)}.rr-event{grid-template-columns:1fr}}'
   ].join(''), document.head);
@@ -448,16 +502,17 @@
     var isSeries = item._type === 'series' || (Boolean(item.tvdbId) && !item.tmdbId);
     var cacheKey = isSeries ? 's:' + item.tvdbId : 'm:' + item.tmdbId;
     var seasonList = isSeries && Array.isArray(item.seasons) ? item.seasons.filter(function (s) { return s.seasonNumber > 0; }) : [];
-    var selectedSeason = isSeries && seasonList.length === 1 ? seasonList[0].seasonNumber : null;
+    var selectedSeason = isSeries ? (Number(item.seasonNumber) || (seasonList.length === 1 ? seasonList[0].seasonNumber : null)) : null;
     var seriesId = null;
     var addedId = null;
     var newlyAdded = false;
     var grabbed = false;
+    var download = { busy: false, mediaId: 0 };
     var loadGen = 0;
     var activeClock = null;
 
     onCloseCleanup = function () {
-      if (addedId && newlyAdded && !grabbed) {
+      if (addedId && newlyAdded && !grabbed && !download.busy) {
         api('Abandon', { Id: addedId, IsSeries: isSeries, DeleteIfNew: true }).catch(function () {});
       }
     };
@@ -466,7 +521,9 @@
     var top = el('div', null, head, 'rp-title');
     var art = item.remotePoster || item.poster;
     if (art) poster(art, top);
-    el('h2', item.title + (item.year ? ' (' + item.year + ')' : ''), top);
+    var title = el('div', null, top, 'rp-title-copy');
+    el('h2', item.title + (item.year ? ' (' + item.year + ')' : ''), title);
+    el('div', t('choose'), title, 'rp-title-context');
     button(t('close'), top, close, 'rp-close', 'close').focus();
     var status = el('div', item.hasFile ? t('hasFile') : '', head, 'rp-status');
     status.setAttribute('role', 'status');
@@ -512,7 +569,7 @@
             }
             return api('Releases?movieId=' + added.id);
           }).then(function (releases) {
-            cache[cacheKey] = { at: Date.now(), items: releases.map(function (r) { return { release: r, info: describe(r) }; }) };
+            cache[cacheKey] = { at: Date.now(), mediaId: addedId, items: releases.map(function (r) { return { release: r, info: describe(r) }; }) };
           });
           pending[cacheKey] = { at: Date.now(), done: request };
           request.catch(function () {}).then(function () { delete pending[cacheKey]; });
@@ -528,7 +585,7 @@
             loadPrefs(),
             api('SeriesReleases?seriesId=' + seriesId + '&seasonNumber=' + selectedSeason)
           ]).then(function (res) {
-            cache[key] = { at: Date.now(), items: res[1].map(function (r) { return { release: r, info: describe(r) }; }) };
+            cache[key] = { at: Date.now(), mediaId: seriesId, items: res[1].map(function (r) { return { release: r, info: describe(r) }; }) };
           });
           pending[key] = { at: Date.now(), done: req };
           req.catch(function () {}).then(function () { delete pending[key]; });
@@ -564,60 +621,149 @@
         button(t('again'), scroll, load, 'button-submit block rp-choose');
       });
     }
-    // After a grab, follow it live with progress bar, speed, and ETA.
     var watching = null;
-    function watch() {
+    function watch(result, title) {
       grabbed = true;
+      download.busy = true;
+      if (!head.isConnected) return;
       var line = head.querySelector('.rp-watch') || el('div', null, head, 'rp-watch');
-      line.setAttribute('role', 'status');
-      var info = line.querySelector('.rp-watch-info') || el('div', null, line, 'rp-watch-info');
-      var msg = info.querySelector('.rp-watch-msg') || el('div', '', info, 'rp-watch-msg ui-dot');
-      msg.style.setProperty('--tone', 'var(--accent)');
-      msg.textContent = t('watching');
-      var bar = info.querySelector('progress') || el('progress', null, info);
+      line.textContent = '';
+      var info = el('div', null, line, 'rp-watch-info');
+      var msg = el('div', t(result.state === 'uncertain' ? 'submitUnknown'
+        : result.state === 'active' ? 'activeDownload' : 'watching'), info, 'rp-watch-msg ui-dot');
+      msg.setAttribute('role', 'status');
+      var hint = el('div', null, info, 'rp-why');
+      var bar = el('progress', null, info);
       bar.max = 100;
-      bar.removeAttribute('value');
-      if (!line.querySelector('.rp-view-requests')) {
-        button(t('view'), line, function () { close(); location.hash = VIEW; }, 'rp-view-requests');
-      }
+      bar.setAttribute('aria-label', t('progress'));
+      button(t('view'), line, function () { close(); location.hash = VIEW; }, 'rp-view-requests');
       var started = Date.now();
+      var after = Date.parse(result.startedAt) || started;
+      var release = result.title || title;
+      var seen = false;
+      var polling = false;
+      var statusFailures = 0;
+      var libraryCheck = 0;
+      var libraryReady = false;
       clearInterval(watching);
-      watching = setInterval(function () {
-        if (Date.now() - started > 30 * 60000) { clearInterval(watching); return; }
+
+      function alternatives(found) {
+        if (line.querySelector('.rp-next')) return;
+        var needsCancel = Boolean(found.queueId);
+        var armed = false;
+        button(t(needsCancel ? 'replaceDownload' : 'next'), line, function (control) {
+          function reload() {
+            clearInterval(watching);
+            line.remove();
+            download.busy = false;
+            if (isSeries && found.seasonNumber > 0) selectedSeason = Number(found.seasonNumber);
+            delete cache[isSeries ? cacheKey + ':' + selectedSeason : cacheKey];
+            load();
+          }
+
+          if (!needsCancel) { reload(); return; }
+          if (!armed) {
+            armed = true;
+            control.firstElementChild.textContent = t('sure');
+            return;
+          }
+          control.disabled = true;
+          api('Cancel', { QueueId: found.queueId, Blocklist: true, IsSeries: isSeries }).then(reload)
+            .catch(function (e) {
+              armed = false;
+              control.disabled = false;
+              control.firstElementChild.textContent = t('replaceDownload');
+              msg.textContent = e.message;
+            });
+        }, 'rp-next');
+      }
+
+      function checkLibrary(found) {
+        if (libraryReady || typeof ApiClient.getItems !== 'function' || Date.now() - libraryCheck < 8000) return;
+        libraryCheck = Date.now();
+        jellyfinItem(found).then(function (libraryItem) {
+          if (!libraryItem || !line.isConnected || info.parentNode !== line) return;
+          libraryReady = true;
+          msg.textContent = t('readyInLibrary');
+          button(t('open'), line, function () { close(); location.hash = '#/details?id=' + libraryItem.Id; },
+            'button-submit rp-play');
+          clearInterval(watching);
+        }).catch(function () {});
+      }
+
+      function poll() {
+        if (polling) return;
+        if (Date.now() - started > 30 * 60000) {
+          clearInterval(watching);
+          bar.hidden = true;
+          msg.textContent = t('trackingPaused');
+          return;
+        }
+        polling = true;
         api('Requests').then(function (movies) {
-          var found = movies.filter(function (m) {
+          if (!line.isConnected || info.parentNode !== line) return;
+          if (statusFailures >= 2 && hint.textContent === t('trackingUnavailable')) hint.textContent = '';
+          statusFailures = 0;
+          var found = movies.find(function (m) {
             return isSeries ? m.isSeries && m.tvdbId === item.tvdbId : !m.isSeries && m.tmdbId === item.tmdbId;
-          })[0];
-          if (!found || !line.isConnected) return;
-          var parts = [t(found.state === 'sent' ? 'sentState' : found.state)];
-          if (typeof found.progress === 'number') {
-            parts.push(found.progress + '%');
-            bar.value = found.progress;
-          } else if (found.state === 'importing' || found.state === 'downloaded') {
-            bar.value = 100;
-          } else {
+          });
+          var recent = found && Date.parse(found.releaseAt) >= after - 1000;
+          var same = found && found.release && found.release === release;
+          // A prior failure or a file already in the library says nothing about this submission.
+          if (!found || (!recent && !(same && (found.queueId || seen)))) {
+            if (!seen && Date.now() - started >= 10 * 60000) {
+              msg.textContent = t('unsure');
+              alternatives({});
+            }
+            return;
+          }
+
+          seen = true;
+          release = found.release || release;
+          var waitingForRetry = recovering(found.recovery);
+          var parts = [t(waitingForRetry ? found.recovery : found.state === 'sent' ? 'sentState'
+            : found.state === 'downloaded' && !isSeries ? (libraryReady ? 'readyInLibrary' : 'importedWaiting') : found.state)];
+          var problem = ['downloadFailed', 'attention', 'lost', 'stalled'].indexOf(found.state) >= 0;
+          var recovery = line.querySelector('.rp-next');
+          if (recovery && (waitingForRetry || !problem || recovery.dataset.queueId !== String(found.queueId || ''))) recovery.remove();
+          if (problem) {
+            bar.hidden = !waitingForRetry;
             bar.removeAttribute('value');
+            if (!waitingForRetry) {
+              alternatives(found);
+              line.querySelector('.rp-next').dataset.queueId = String(found.queueId || '');
+            }
+          } else {
+            bar.hidden = false;
+            if (typeof found.progress === 'number') {
+              parts.push(found.progress + '%');
+              bar.value = found.progress;
+            } else if (['importing', 'downloaded'].indexOf(found.state) >= 0) {
+              bar.value = 100;
+            } else {
+              bar.removeAttribute('value');
+            }
           }
           if (found.speed > 0) parts.push(speedText(found.speed));
           if (found.timeLeft && found.state === 'downloading') parts.push(timeLeft(found.timeLeft) + ' ' + t('left'));
-          if (found.detail) parts.push(found.detail);
-          msg.textContent = parts.join(' · ');
+          var guidance = !waitingForRetry && ['retryNoRelease', 'retryLimit'].indexOf(found.recovery) >= 0 ? t(found.recovery) : '';
+          var detail = [guidance, found.detail].filter(Boolean).join(' ');
+          if (hint.textContent !== detail) hint.textContent = detail;
+          var message = parts.join(' · ');
+          if (msg.textContent !== message) msg.textContent = message;
+          msg.style.setProperty('--tone', problem && !waitingForRetry ? 'var(--bad)' : found.state === 'downloaded' ? 'var(--ok)' : 'var(--accent)');
           if (found.state === 'downloaded') {
-            msg.style.setProperty('--tone', 'var(--ok)');
-            msg.style.color = 'var(--ok)';
-            clearInterval(watching);
-          } else if (['downloadFailed', 'attention', 'lost'].indexOf(found.state) >= 0) {
-            msg.style.setProperty('--tone', 'var(--bad)');
-            msg.style.color = 'var(--bad)';
-            bar.remove();
-            if (!line.querySelector('.rp-next')) {
-              button(t('next'), line, function () { line.remove(); delete cache[cacheKey]; load(); }, 'button-submit rp-next', 'skip_next');
-            }
-            clearInterval(watching);
+            if (isSeries) clearInterval(watching);
+            else checkLibrary(found);
           }
-        }).catch(function () {});
-      }, 4000);
+        }).catch(function () {
+          if (++statusFailures >= 2 && hint.textContent !== t('trackingUnavailable')) hint.textContent = t('trackingUnavailable');
+        }).then(function () { polling = false; });
+      }
+
+      watching = setInterval(poll, 4000);
       timers.push(watching);
+      poll();
     }
     function renderSeasonBar() {
       seasonWrap.textContent = '';
@@ -649,7 +795,11 @@
       renderSeasonBar();
       if (!items.length) button(t('again'), scroll, load, 'button-submit block rp-choose');
       else {
-        releaseList(controls, scroll, status, items, load, watch, isSeries, function () { grabbed = true; }, function () { grabbed = false; });
+        download.mediaId = cache[key].mediaId;
+        releaseList(controls, scroll, status, items, function () {
+          delete cache[key];
+          load();
+        }, watch, isSeries, download);
         if (!isSeries) radarrWarnings(scroll, true);
       }
     }
@@ -682,17 +832,19 @@
           autoBtn.type = 'button';
           autoBtn.addEventListener('click', function (ev) {
             ev.stopPropagation();
+            if (download.busy) return;
             autoBtn.disabled = true;
             autoBtn.textContent = t('picking');
-            grabbed = true;
+            download.busy = true;
             status.textContent = t('asking');
             api('AutoGrab', { TvdbId: item.tvdbId, IsSeries: true, SeasonNumber: s.seasonNumber }).then(function (res) {
-              autoBtn.textContent = t('sent');
-              status.textContent = t('sentTo') + ': ' + res.title;
+              autoBtn.textContent = t(res.state === 'sent' || !res.state ? 'sent' : 'view');
+              status.textContent = res.state === 'sent' || !res.state ? t('sentTo') + ': ' + res.title : '';
               if (onGrab) onGrab();
-              watch();
+              watch(res);
             }).catch(function (e) {
-              grabbed = false;
+              if (e.transport) { watch({state: 'uncertain'}); return; }
+              download.busy = false;
               autoBtn.disabled = false;
               autoBtn.textContent = t('autoGrab');
               status.textContent = e.message;
@@ -735,125 +887,154 @@
     }).catch(function () {});
   }
 
-  function releaseList(controls, scroll, status, items, reload, watch, isSeries, onGrabStart, onGrabFail) {
+  function releaseList(controls, scroll, status, items, reload, watch, isSeries, download) {
     var defaults = { fr: false, multi: false, r1080: false, r720: false, r2160: false, usenet: false, torrent: false, hideJunk: true, accepted: false, max: 0, sort: 'best' };
     var saved = stored('releasePickerFiltersV2', {});
-    var f = Object.assign({}, defaults, {
-      sort: saved.sort || defaults.sort,
-      hideJunk: saved.hideJunk !== undefined ? saved.hideJunk : defaults.hideJunk,
-      accepted: Boolean(saved.accepted),
-      usenet: Boolean(saved.usenet),
-      torrent: Boolean(saved.torrent)
-    });
+    var f = Object.assign({}, defaults);
     var text = '', shown = 25, epFilter = 0;
-    var bar = el('div', null, controls, 'rp-bar');
-    var tools = el('div', null, controls, 'rp-bar');
-    var count = el('span', null, undefined, 'rp-count');
     var torrents = items.some(function (i) { return i.release.protocol === 'torrent'; });
     var packCount = isSeries ? items.filter(function (i) { return i.release.fullSeason; }).length : 0;
     var epCount = isSeries ? items.length - packCount : 0;
-    var seriesMode = isSeries ? (packCount > 0 ? 'packs' : 'episodes') : 'all';
-    var epNumbers = [];
-    if (isSeries && epCount > 0) {
-      var epSet = {};
-      items.forEach(function (i) {
-        (i.release.episodeNumbers || []).forEach(function (n) { epSet[n] = true; });
-      });
-      epNumbers = Object.keys(epSet).map(Number).sort(function (a, b) { return a - b; });
-    }
-    if (!SORTS[f.sort] || (f.sort === 'seeders' && !torrents)) f.sort = 'best';
-    var chips = [
-      ['fr', 'FR', function (i) { return i.info.french === 2; }],
-      ['multi', 'MULTi', function (i) { return i.info.multi; }],
-      ['r1080', '1080p', function (i) { return i.info.resolution === 1080; }],
-      ['r720', '720p', function (i) { return i.info.resolution === 720; }],
-      ['r2160', '4K', function (i) { return i.info.resolution === 2160; }],
-      ['usenet', 'Usenet', function (i) { return i.release.protocol === 'usenet'; }],
-      ['torrent', 'Torrent', function (i) { return i.release.protocol === 'torrent'; }],
-      ['hideJunk', t('hideJunk')],
-      ['accepted', t('accepted')]
+    var seriesMode = packCount > 0 ? 'packs' : 'episodes';
+    var episodes = new Set();
+    if (isSeries) items.forEach(function (i) {
+      if (!i.release.fullSeason) (i.release.episodeNumbers || []).forEach(function (n) { episodes.add(n); });
+    });
+    var epNumbers = Array.from(episodes).sort(function (a, b) { return a - b; });
+    var facets = [
+      ['language', [
+        ['fr', 'FR', function (i) { return i.info.french === 2; }],
+        ['multi', 'MULTi', function (i) { return i.info.multi; }]
+      ]],
+      ['resolution', [
+        ['r720', '720p', function (i) { return i.info.resolution === 720; }],
+        ['r1080', '1080p', function (i) { return i.info.resolution === 1080; }],
+        ['r2160', '4K', function (i) { return i.info.resolution === 2160; }]
+      ]],
+      ['protocol', [
+        ['usenet', t('usenet'), function (i) { return i.release.protocol === 'usenet'; }],
+        ['torrent', t('torrent'), function (i) { return i.release.protocol === 'torrent'; }]
+      ]]
     ];
+    if (Object.prototype.hasOwnProperty.call(SORTS, saved.sort) && (saved.sort !== 'seeders' || torrents)) f.sort = saved.sort;
+
     function changed() {
-      try { localStorage.setItem('releasePickerFiltersV2', JSON.stringify(f)); } catch (e) { /* private mode */ }
       shown = 25;
+      scroll.scrollTop = 0;
       draw();
     }
-    function build() {
-      bar.textContent = '';
-      tools.textContent = '';
-      if (isSeries && packCount > 0 && epCount > 0) {
-        var modeSeg = el('div', null, bar, 'rp-seg');
-        [['packs', t('packs') + ' (' + packCount + ')'], ['episodes', t('episodes') + ' (' + epCount + ')']].forEach(function (pair) {
-          var mb = el('button', pair[1], modeSeg, 'rp-seg-btn');
-          mb.type = 'button';
-          mb.setAttribute('aria-pressed', String(seriesMode === pair[0]));
-          mb.addEventListener('click', function () {
-            if (seriesMode === pair[0]) return;
-            seriesMode = pair[0];
-            epFilter = 0;
-            build();
-            shown = 25;
-            draw();
-          });
-        });
-      }
-      if (isSeries && seriesMode === 'episodes' && epNumbers.length > 1) {
-        var epSel = el('select', null, bar, 'rp-field rp-ep');
-        epSel.setAttribute('aria-label', t('allEpisodes'));
-        el('option', t('allEpisodes'), epSel).value = 0;
-        epNumbers.forEach(function (n) {
-          el('option', 'E' + String(n).padStart(2, '0'), epSel).value = n;
-        });
-        epSel.value = epFilter;
-        epSel.addEventListener('change', function () { epFilter = Number(epSel.value); shown = 25; draw(); });
-      }
-      var group = el('div', null, bar, 'rp-group');
-      chips.forEach(function (chip) {
-        var b = el('button', chip[1], chip[2] ? group : tools, 'rp-chip');
-        if (chip[2]) el('small', items.filter(chip[2]).length, b);
-        b.type = 'button';
-        b.setAttribute('data-chip', chip[0]);
-        b.setAttribute('aria-pressed', String(Boolean(f[chip[0]])));
-        b.addEventListener('click', function () {
-          f[chip[0]] = !f[chip[0]];
-          b.setAttribute('aria-pressed', String(f[chip[0]]));
-          changed();
-        });
+
+    var seriesBar = el('div', null, controls, 'rp-bar');
+    seriesBar.hidden = true;
+    if (isSeries && packCount && epCount) {
+      seriesBar.hidden = false;
+      var mode = el('select', null, seriesBar, 'rp-field rp-release-mode');
+      mode.setAttribute('aria-label', t('release'));
+      el('option', t('packs') + ' (' + packCount + ')', mode).value = 'packs';
+      el('option', t('episodes') + ' (' + epCount + ')', mode).value = 'episodes';
+      mode.value = seriesMode;
+      mode.addEventListener('change', function () {
+        seriesMode = mode.value;
+        epFilter = 0;
+        episode.value = 0;
+        episode.hidden = seriesMode !== 'episodes' || epNumbers.length < 2;
+        changed();
       });
-      var max = el('select', null, bar, 'rp-field rp-max');
-      max.setAttribute('aria-label', t('anySize'));
-      [0, 2, 3, 5, 10, 20, 40].forEach(function (g) { el('option', g ? '≤ ' + g + ' ' + t('size') : t('anySize'), max).value = g; });
-      max.value = f.max;
-      max.addEventListener('change', function () { f.max = Number(max.value); changed(); });
-      var sort = el('select', null, bar, 'rp-field rp-sort');
-      sort.setAttribute('aria-label', t('sort'));
-      Object.keys(SORTS).forEach(function (key) {
-        if (key !== 'seeders' || torrents) el('option', t('sort') + ' : ' + t(key), sort).value = key;
-      });
-      sort.value = f.sort;
-      sort.addEventListener('change', function () { f.sort = sort.value; changed(); });
-      var search = el('input', null, bar, 'rp-field rp-text');
-      search.type = 'search';
-      search.placeholder = t('filter');
-      search.setAttribute('aria-label', t('filter'));
-      search.value = text;
-      search.addEventListener('input', function () { text = search.value.toLowerCase(); shown = 25; draw(); });
-      button(t('again'), tools, reload, 'rp-again', 'refresh');
-      tools.appendChild(count);
     }
+    var episode = el('select', null, seriesBar, 'rp-field rp-ep');
+    episode.setAttribute('aria-label', t('allEpisodes'));
+    el('option', t('allEpisodes'), episode).value = 0;
+    epNumbers.forEach(function (n) {
+      el('option', 'E' + String(n).padStart(2, '0'), episode).value = n;
+    });
+    episode.hidden = !isSeries || seriesMode !== 'episodes' || epNumbers.length < 2;
+    if (!episode.hidden) seriesBar.hidden = false;
+    episode.addEventListener('change', function () { epFilter = Number(episode.value); changed(); });
+
+    var bar = el('div', null, controls, 'rp-bar');
+    var search = el('input', null, bar, 'rp-field rp-text');
+    search.type = 'search';
+    search.placeholder = t('filter');
+    search.setAttribute('aria-label', t('filter'));
+    search.addEventListener('input', function () { text = search.value.trim().toLowerCase(); changed(); });
+    var sort = el('select', null, bar, 'rp-field rp-sort');
+    sort.setAttribute('aria-label', t('sort'));
+    Object.keys(SORTS).forEach(function (key) {
+      if (key !== 'seeders' || torrents) el('option', t(key), sort).value = key;
+    });
+    sort.value = f.sort;
+    sort.addEventListener('change', function () {
+      f.sort = sort.value;
+      try { localStorage.setItem('releasePickerFiltersV2', JSON.stringify({ sort: f.sort })); } catch (e) { /* private mode */ }
+      changed();
+    });
+    var toggle = button(t('filters'), bar, function () {
+      panel.hidden = !panel.hidden;
+      toggle.setAttribute('aria-expanded', String(!panel.hidden));
+    }, 'rp-filters');
+    toggle.setAttribute('aria-expanded', 'false');
+    toggle.setAttribute('aria-controls', 'rp-filter-panel');
+    button(t('again'), bar, reload, 'rp-again', 'refresh');
+
+    var panel = el('div', null, controls, 'rp-filter-panel');
+    panel.id = 'rp-filter-panel';
+    panel.hidden = true;
+    var checks = {};
+    function checkbox(group, key, label) {
+      var option = el('label', null, group, 'rp-filter-option');
+      var input = el('input', null, option);
+      input.type = 'checkbox';
+      input.checked = f[key];
+      input.setAttribute('data-chip', key);
+      el('span', label, option);
+      checks[key] = input;
+      input.addEventListener('change', function () { f[key] = input.checked; changed(); });
+    }
+    facets.forEach(function (facet) {
+      var group = el('fieldset', null, panel);
+      el('legend', t(facet[0]), group);
+      facet[1].forEach(function (option) { checkbox(group, option[0], option[1]); });
+    });
+    var availability = el('fieldset', null, panel);
+    el('legend', t('availability'), availability);
+    checkbox(availability, 'hideJunk', t('hideJunk'));
+    checkbox(availability, 'accepted', t('accepted'));
+    var sizeGroup = el('div', null, panel, 'rp-filter-size');
+    var sizeLabel = el('label', null, sizeGroup);
+    el('span', t('maxSize'), sizeLabel, 'rp-filter-caption');
+    var max = el('select', null, sizeLabel, 'rp-field rp-max');
+    [0, 2, 3, 5, 10, 20, 40].forEach(function (g) {
+      el('option', g ? '≤ ' + g + ' ' + t('size') : t('anySize'), max).value = g;
+    });
+    max.addEventListener('change', function () { f.max = Number(max.value); changed(); });
+    function reset() {
+      Object.keys(checks).forEach(function (key) { checks[key].checked = f[key] = defaults[key]; });
+      max.value = f.max = defaults.max;
+      search.value = text = '';
+      episode.value = epFilter = 0;
+      changed();
+    }
+    button(t('reset'), sizeGroup, reset, 'rp-reset');
+    var count = el('span', null, controls, 'rp-count');
+    count.setAttribute('role', 'status');
+
     function visible() {
-      var resolutions = [['r1080', 1080], ['r720', 720], ['r2160', 2160]].filter(function (p) { return f[p[0]]; }).map(function (p) { return p[1]; });
+      var active = facets.map(function (facet) {
+        return facet[1].filter(function (option) { return f[option[0]]; });
+      });
       var key = SORTS[f.sort];
       return items.filter(function (i) {
-        return (!f.fr || i.info.french === 2) && (!f.multi || i.info.multi)
-          && (!resolutions.length || resolutions.indexOf(i.info.resolution) >= 0)
-          && (!(f.usenet || f.torrent) || (f.usenet && i.release.protocol === 'usenet') || (f.torrent && i.release.protocol === 'torrent'))
-          && (!isSeries || (seriesMode === 'packs' ? i.release.fullSeason : !i.release.fullSeason))
-          && (!epFilter || (i.release.episodeNumbers && i.release.episodeNumbers.indexOf(epFilter) >= 0))
-          && (!f.hideJunk || !i.info.junk) && (!f.accepted || !i.release.rejected)
-          && (!f.max || i.release.size <= f.max * 1073741824)
-          && (!text || i.release.title.toLowerCase().indexOf(text) >= 0);
-      }).sort(function (a, b) { return compare(key(a), key(b)); });
+        var r = i.release;
+        return active.every(function (options) {
+          return !options.length || options.some(function (option) { return option[2](i); });
+        }) && (!isSeries || (seriesMode === 'packs' ? r.fullSeason : !r.fullSeason))
+          && (!epFilter || (r.episodeNumbers && r.episodeNumbers.indexOf(epFilter) >= 0))
+          && (!f.hideJunk || !i.info.junk) && (!f.accepted || !r.rejected)
+          && (!f.max || (r.size > 0 && r.size <= f.max * 1073741824))
+          && (!text || String(r.title || '').toLowerCase().indexOf(text) >= 0);
+      }).map(function (item) { return { item: item, key: key(item) }; })
+        .sort(function (a, b) { return compare(a.key, b.key); })
+        .map(function (entry) { return entry.item; });
     }
     function banner() {
       var rejected = items.filter(function (i) { return i.release.rejected; });
@@ -875,8 +1056,13 @@
     }
     function draw() {
       var list = visible();
-      var usable = items.filter(function (i) { return !i.info.junk; });
-      var best = (usable.length ? usable : items).slice().sort(function (a, b) { return compare(bestKey(a), bestKey(b)); })[0];
+      var best = f.sort === 'best' && list.slice(0, shown).find(function (i) {
+        return !i.refused && !i.release.rejected && !i.info.junk && health(i.release, i.info).level < 2;
+      });
+      var activeCount = Object.keys(checks).filter(function (key) { return f[key] !== defaults[key]; }).length + (f.max ? 1 : 0);
+      if (activeCount) toggle.setAttribute('data-active', '');
+      else toggle.removeAttribute('data-active');
+      toggle.firstElementChild.textContent = t('filters') + (activeCount ? ' (' + activeCount + ')' : '');
       scroll.textContent = '';
       count.textContent = list.length + ' / ' + items.length + ' ' + t('releases');
       banner();
@@ -892,16 +1078,14 @@
           var position = scroll.scrollTop;
           draw();
           scroll.scrollTop = position;
-        }, watch, isSeries, onGrabStart, onGrabFail);
+        }, watch, isSeries, download);
       });
       if (list.length) el('div', t('healthNote'), scroll, 'rp-foot');
       if (!list.length) {
         el('p', t('noMatch'), scroll);
         button(t('reset'), scroll, function () {
-          f = Object.assign({}, defaults, { hideJunk: false });
-          text = '';
-          build();
-          changed();
+          reset();
+          search.focus();
         }, 'block rp-reset');
       }
       if (list.length > shown) button(t('more') + ' (' + (list.length - shown) + ')', scroll, function () {
@@ -911,14 +1095,13 @@
         scroll.scrollTop = position;
       }, 'block rp-more');
     }
-    build();
     draw();
   }
 
   function badge(parent, text, accent) {
     el('span', text, parent, 'ui-badge' + (accent ? ' accent' : ''));
   }
-  function releaseRow(row, status, item, best, redraw, watch, isSeries, onGrabStart, onGrabFail) {
+  function releaseRow(row, status, item, best, redraw, watch, isSeries, download) {
     var r = item.release, d = item.info;
     if (best) row.classList.add('rp-best');
     var main = el('div', null, row, 'rp-main');
@@ -944,7 +1127,7 @@
     if (d.subtitled) badge(line, 'VOSTFR');
     if (!d.french && !d.subtitled && !d.multi) (r.languages || []).slice(0, 2).forEach(function (l) { badge(line, l.name); });
     if (d.junk) badge(line, d.junk);
-    if (best) badge(line, t(r.rejected ? 'closest' : 'best'), true);
+    if (best) badge(line, t('best'), true);
 
     var name = el('button', r.title, main, 'rp-name');
     name.type = 'button';
@@ -971,11 +1154,11 @@
     }
 
     // Everything about a grab lives on the item, because rows are rebuilt on every sort or filter.
-    var risky = r.rejected || r.failedBefore || r.size > 30 * 1073741824;
+    var risky = r.rejected || h.level >= 2 || r.size > 30 * 1073741824;
     // Risky ones look secondary and ask twice; the status column says why.
-    var label = item.sent ? 'sent' : item.pending ? 'sending' : 'download';
+    var label = item.refused ? 'refused' : item.sent ? 'sent' : item.pending ? 'sending' : 'download';
     var grab = button(t(item.armed ? 'confirm' : label), row, function (b) {
-      if (item.pending || item.sent) return;
+      if (download.busy || item.pending || item.sent || item.refused) return;
       if (risky && !item.armed) {
         item.armed = true;
         var lbl = b.querySelector('span:not(.material-icons)');
@@ -986,42 +1169,42 @@
         if (glyph) glyph.className = 'material-icons warning';
         return;
       }
+      download.busy = true;
       item.pending = true;
       item.armed = false;
       item.error = '';
-      if (onGrabStart) onGrabStart();
-      b.disabled = true;
-      var sendLbl = b.querySelector('span:not(.material-icons)');
-      if (sendLbl) sendLbl.textContent = t('sending');
-      var g = b.querySelector('.material-icons');
-      if (g) g.className = 'material-icons hourglass_empty';
-      api(isSeries ? 'SeriesGrab' : 'Grab', { Guid: r.guid, IndexerId: r.indexerId }).then(function () {
-        item.sent = true;
-        status.textContent = t('sentTo') + ': ' + r.title;
+      redraw();
+      api(isSeries ? 'SeriesGrab' : 'Grab', {
+        Guid: r.guid, IndexerId: r.indexerId, MediaId: download.mediaId, Title: r.title
+      }).then(function (result) {
+        item.sent = result.state === 'sent' || !result.state;
+        status.textContent = item.sent ? t('sentTo') + ': ' + r.title : '';
         if (onGrab) onGrab();
-        if (watch) watch();
+        if (watch) watch(result, r.title);
       }).catch(function (e) {
-        // After a timeout the grab may have gone through: do not offer it again.
-        if (/did not answer in time/.test(e.message)) {
-          item.sent = true;
-          item.error = t('unsure');
-        } else {
-          if (onGrabFail) onGrabFail();
-          item.error = (/answered 404/.test(e.message) ? t('expired') + ' ' : '') + e.message;
+        if (e.transport) {
+          if (watch) watch({ state: 'uncertain' }, r.title);
+          return;
         }
+        download.busy = false;
+        item.refused = e.code === 'releaseRefused' || e.code === 'releaseExpired';
+        if (item.refused) status.textContent = t(e.code === 'releaseExpired' ? 'expired' : 'grabRefused');
+        item.error = e.message;
       }).then(function () {
         item.pending = false;
         redraw();
       });
-    }, (r.rejected || r.failedBefore ? 'rp-grab' : 'button-submit rp-grab') + (item.armed ? ' rp-armed' : ''));
-    if (!item.sent && !item.pending) {
+    }, (best && !risky ? 'button-submit rp-grab' : 'rp-grab') + (item.armed ? ' rp-armed' : ''));
+    if (item.refused) {
+      grab.insertBefore(icon('warning'), grab.firstChild);
+    } else if (!item.sent && !item.pending) {
       var ic = icon(item.armed ? 'warning' : 'download');
       grab.insertBefore(ic, grab.firstChild);
     } else {
       grab.insertBefore(icon(item.sent ? 'check' : 'hourglass_empty'), grab.firstChild);
     }
-    grab.disabled = Boolean(item.sent || item.pending);
-    grab.setAttribute('aria-label', t('download') + ' ' + (d.resolution || '') + ' ' + gigabytes(r.size) + ' ' + r.title);
+    grab.disabled = Boolean(download.busy || item.refused || item.sent || item.pending || !r.guid || !r.indexerId);
+    grab.setAttribute('aria-label', t(item.refused ? 'refused' : 'download') + ' ' + (d.resolution || '') + ' ' + gigabytes(r.size) + ' ' + r.title);
   }
 
   /* ---------- Requests view, inside the normal Jellyfin layout ---------- */
@@ -1102,8 +1285,8 @@
     // Search afresh: the cached list still shows the failed release as sent.
     function retry(movie) {
       if (movie.isSeries) {
-        Object.keys(cache).forEach(function (k) { if (k.indexOf('s:' + movie.tvdbId) === 0) delete cache[k]; });
-        open({ _type: 'series', tvdbId: movie.tvdbId, title: movie.title, year: movie.year, poster: movie.poster });
+        Object.keys(cache).forEach(function (k) { if (k.indexOf('s:' + movie.tvdbId + ':') === 0) delete cache[k]; });
+        open({ _type: 'series', tvdbId: movie.tvdbId, title: movie.title, year: movie.year, poster: movie.poster, seasonNumber: movie.seasonNumber });
       } else {
         delete cache['m:' + movie.tmdbId];
         open(movie);
@@ -1130,20 +1313,10 @@
     }
     // The movie or series in Jellyfin's own library, matched by TMDB/TVDB id; otherwise a title search.
     function openInJellyfin(movie) {
-      ApiClient.getItems(ApiClient.getCurrentUserId(), {
-        searchTerm: movie.title,
-        IncludeItemTypes: movie.isSeries ? 'Series' : 'Movie',
-        Recursive: true,
-        Fields: 'ProviderIds'
-      }).then(function (result) {
-        var match = (result.Items || []).filter(function (i) {
-          if (!i.ProviderIds) return false;
-          return movie.isSeries
-            ? String(i.ProviderIds.Tvdb) === String(movie.tvdbId)
-            : String(i.ProviderIds.Tmdb) === String(movie.tmdbId);
-        })[0];
-        location.hash = match ? '#/details?id=' + match.Id : '#/search?query=' + encodeURIComponent(movie.title);
-      }, function () { location.hash = '#/search?query=' + encodeURIComponent(movie.title); });
+      jellyfinItem(movie).then(function (match) {
+        if (match) location.hash = '#/details?id=' + match.Id;
+        else actionStatus.textContent = t(movie.isSeries ? 'checkLibrary' : 'importedWaiting');
+      }).catch(function () { actionStatus.textContent = t('loadError'); });
     }
     // Do the download clients and indexers answer, and how did recent downloads go? A second press hides it.
     function runCheck() {
@@ -1282,7 +1455,8 @@
     }
     function requestRow(parent, movie, events, tone) {
       var row = el('div', null, parent, 'rr-item');
-      row.style.setProperty('--tone', tone);
+      var retrying = recovering(movie.recovery);
+      row.style.setProperty('--tone', retrying ? 'var(--accent)' : tone);
       poster(movie.poster, row);
       var body = el('div', null, row, 'rp-main');
       var title = el('div', null, body, 'rr-title');
@@ -1304,7 +1478,7 @@
         } else if (m.state === 'stalled') {
           pace = ' · 0 ' + t('byteRate');
         }
-        stateLine.textContent = t(m.state === 'sent' ? 'sentState' : m.state) + (typeof m.progress === 'number' ? ' · ' + m.progress + '%' : '')
+        stateLine.textContent = t(recovering(m.recovery) ? m.recovery : m.state === 'sent' ? 'sentState' : m.state) + (typeof m.progress === 'number' ? ' · ' + m.progress + '%' : '')
           + (m.size ? ' · ' + gigabytes(m.size) : '') + pace;
         if (bar) {
           if (typeof m.progress === 'number') bar.value = m.progress;
@@ -1316,7 +1490,8 @@
       live[(movie.isSeries ? 's:' : 'm:') + (movie.seriesId || movie.movieId)] = progress;
       var detail = movie.detail && movie.client ? movie.client + ': ' + movie.detail : movie.detail;
       var failed = movie.state === 'downloadFailed' || movie.state === 'lost';
-      if (failed) el('div', t('stillOpen'), body, 'rr-meta');
+      if (failed && !retrying) el('div', t(['retryNoRelease', 'retryLimit'].indexOf(movie.recovery) >= 0
+        ? movie.recovery : 'stillOpen'), body, 'rr-meta');
       if (!detail && movie.state === 'downloadFailed') {
         detail = (movie.client ? movie.client + ': ' : '') + (typeof movie.failedAfter === 'number' && movie.failedAfter < 300
           ? t('failedFast') + ' ' + Math.round(movie.failedAfter) + t('failedFast2') : t('failedSlow'));
@@ -1341,15 +1516,26 @@
 
       var actions = el('div', null, row, 'rr-actions');
       if (movie.state === 'downloaded') button(t('open'), actions, function () { openInJellyfin(movie); }, 'button-submit');
-      if (['waiting', 'attention', 'downloadFailed', 'lost', 'downloaded'].indexOf(movie.state) >= 0) {
+      if (!retrying && !movie.queueId && ['waiting', 'attention', 'downloadFailed', 'lost', 'downloaded'].indexOf(movie.state) >= 0) {
         button(t(movie.state === 'waiting' ? 'choose' : 'other'), actions, function () { retry(movie); },
           (movie.state === 'waiting' || failed ? 'button-submit ' : '') + 'rr-choose');
       }
-      if (movie.state === 'stalled') {
+      if (movie.queueId && ['stalled', 'attention'].indexOf(movie.state) >= 0) {
+        var armed = false;
         var swap = button(t('other'), actions, function () {
+          if (!armed) {
+            armed = true;
+            swap.firstElementChild.textContent = t('sure');
+            return;
+          }
           swap.disabled = true;
           api('Cancel', { QueueId: movie.queueId, Blocklist: true, IsSeries: Boolean(movie.isSeries) }).then(function () { signature = ''; retry(movie); })
-            .catch(function (e) { swap.disabled = false; actionStatus.textContent = e.message; });
+            .catch(function (e) {
+              armed = false;
+              swap.disabled = false;
+              swap.firstElementChild.textContent = t('other');
+              actionStatus.textContent = e.message;
+            });
         }, 'button-submit rr-choose');
       }
       if (movie.queueId) {
@@ -1361,7 +1547,7 @@
       }
       var itemId = movie.seriesId || movie.movieId;
       if (movie.monitored) action(t('unmonitor'), actions, 'Unmonitor', { MovieId: itemId, IsSeries: Boolean(movie.isSeries) }, 'rr-unmonitor');
-      if (['waiting', 'downloadFailed', 'lost', 'downloaded'].indexOf(movie.state) >= 0) {
+      if (!retrying && ['waiting', 'downloadFailed', 'lost', 'downloaded'].indexOf(movie.state) >= 0) {
         action(t('remove'), actions, 'Dismiss', { MovieId: itemId, IsSeries: Boolean(movie.isSeries) }, 'rr-remove', movie.state === 'downloadFailed' || movie.state === 'lost');
       }
     }
@@ -1396,8 +1582,10 @@
     el('div', sub, box, 'cardText cardText-secondary cardTextCentered');
     var autoBtn = el('button', t('autoGrab'), box, 'rp-card-auto');
     autoBtn.type = 'button';
+    var tracking = false;
     autoBtn.addEventListener('click', function (ev) {
       ev.stopPropagation();
+      if (tracking) { location.hash = VIEW; return; }
       if (isSeries && seasons.length > 1) {
         open(item);
         return;
@@ -1408,11 +1596,20 @@
         ? { TvdbId: item.tvdbId, IsSeries: true, SeasonNumber: seasons.length ? seasons[0].seasonNumber : 1 }
         : { TmdbId: item.tmdbId, IsSeries: false };
       api('AutoGrab', payload).then(function (res) {
-        autoBtn.textContent = t('sent') + ' ✓';
-        autoBtn.title = res.title || '';
+        tracking = res.state === 'uncertain' || res.state === 'active';
+        autoBtn.textContent = tracking ? t('view') : t('sent') + ' ✓';
+        autoBtn.disabled = !tracking;
+        autoBtn.title = res.state === 'uncertain' ? t('submitUnknown') : res.state === 'active' ? t('activeDownload') : (res.title || '');
         if (onGrab) onGrab();
         failureCount();
       }).catch(function (e) {
+        if (e.transport) {
+          tracking = true;
+          autoBtn.disabled = false;
+          autoBtn.textContent = t('view');
+          autoBtn.title = t('submitUnknown');
+          return;
+        }
         autoBtn.disabled = false;
         autoBtn.textContent = t('autoGrab');
         autoBtn.title = e.message;

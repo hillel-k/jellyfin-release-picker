@@ -191,7 +191,8 @@ internal static class Ranking
         double[]? bestKey = null;
         foreach (var release in releases)
         {
-            if (release is null || (release["rejected"] is JsonValue rejected && rejected.TryGetValue<bool>(out var no) && no))
+            if (release is null || string.IsNullOrWhiteSpace(Text(release["guid"])) || Num(release["indexerId"]) <= 0
+                || (release["rejected"] is JsonValue rejected && rejected.TryGetValue<bool>(out var no) && no))
             {
                 continue;
             }
@@ -200,8 +201,9 @@ internal static class Ranking
             var size = Num(release["size"]);
             var level = Level(release, info, past, config);
             var fit = Fit(release, info, past.Runtime);
-            var torrent = Text(release["protocol"]) == "torrent";
-            if (info.Junk || info.Resolution < 720 || level >= 2 || size <= 0 || size > 30 * Gigabyte
+            var protocol = Text(release["protocol"]);
+            var torrent = protocol == "torrent";
+            if (protocol is not ("torrent" or "usenet") || info.Junk || info.Resolution < 720 || level >= 2 || size <= 0 || size > 30 * Gigabyte
                 || fit.Ratio > 3 || (torrent && Num(release["seeders"]) < config.MinSeeders))
             {
                 continue;
