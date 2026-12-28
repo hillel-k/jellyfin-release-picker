@@ -4,6 +4,7 @@
 
   var FR = /^fr/i.test(document.documentElement.getAttribute('lang') || navigator.language || '');
   var WORDS = {
+    requestDetails: ['Details', 'Détails'], requestActions: ['More actions', 'Autres actions'],
     requests: ['Requests', 'Demandes'], close: ['Close', 'Fermer'], find: ['Find releases', 'Chercher les versions'],
     again: ['Search again', 'Relancer la recherche'], searching: ['Searching…', 'Recherche…'],
     asking: ['Asking your indexers. This can take a moment…', 'Interrogation des indexeurs. Cela peut prendre un moment…'],
@@ -207,7 +208,7 @@
 
   var css = el('style', [
     /* Tokens: neutral surfaces, one accent, 4px spacing steps, 36px controls. */
-    '.rp-box,.rp-view{--surface:#16181c;--raised:#202329;--line:rgba(255,255,255,.1);--text:rgba(255,255,255,.92);--muted:rgba(255,255,255,.58);--accent:#00a4dc;--ok:#4cc38a;--warn:#e5b454;--bad:#ef6f6c;color:var(--text);color-scheme:dark;font-size:14px;line-height:1.45}',
+    '.rp-box{--surface:#16181c;--raised:#202329;--line:rgba(255,255,255,.1);--text:rgba(255,255,255,.92);--muted:rgba(255,255,255,.58);--accent:#00a4dc;--ok:#4cc38a;--warn:#e5b454;--bad:#ef6f6c;color:var(--text);color-scheme:dark;font-size:14px;line-height:1.45}',
     '.ui-btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:36px;margin:0;padding:0 14px;font:inherit;font-weight:500;color:var(--text);background:rgba(255,255,255,.04);border:1px solid var(--line);border-radius:8px;cursor:pointer;white-space:nowrap;transition:background .15s,border-color .15s,filter .15s}',
     '.ui-btn:hover{background:rgba(255,255,255,.09);border-color:rgba(255,255,255,.2)}.ui-btn:disabled{opacity:.45;cursor:default}',
     '.ui-btn.button-submit{background:var(--accent);border-color:var(--accent);color:#fff}.ui-btn.button-submit:hover{filter:brightness(1.1)}',
@@ -267,30 +268,26 @@
     '.rp-skel-row{height:68px;margin-top:8px;border-radius:10px;background:rgba(255,255,255,.05);border:1px solid var(--line);animation:rpPulse 1.3s ease-in-out infinite}',
 
     /* Requests */
-    '.rp-view{position:fixed;left:0;right:0;bottom:0;z-index:1000;overflow:auto;padding:24px max(16px,4vw) 48px}',
-    '.rr-wrap{max-width:980px;margin:0 auto}',
-    '.rr-top{display:flex;flex-wrap:wrap;align-items:center;gap:10px}.rr-top h1{flex:1;margin:0;font-size:24px;font-weight:600;letter-spacing:-.01em}',
-    '.rr-top .ui-btn{height:34px;font-size:13px;border-radius:8px}.rr-top .ui-btn .material-icons{font-size:18px}',
-    '.rr-tabs{display:flex;flex-wrap:wrap;gap:6px;margin-top:14px}',
-    '.rr-summary,.rr-meta{color:var(--muted);font-size:13px}.rr-summary{margin-top:6px}',
-    '.rr-action:not(:empty){margin-top:12px;color:var(--bad)}',
-    '.rr-section,.rr-historybox{margin-top:24px}.rr-section>h2,.rr-historybox>summary{margin:0 0 10px;font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.05em;color:var(--muted)}.rr-historybox>summary{cursor:pointer}',
-    '.rr-list{display:flex;flex-direction:column;gap:8px}',
-    '.rr-history:not(:empty){border:1px solid var(--line);border-radius:10px;background:var(--surface);overflow:hidden}',
-    '.rr-item,.rr-film{display:grid;grid-template-columns:52px minmax(0,1fr) auto;column-gap:16px;align-items:center;padding:14px 16px;border:1px solid var(--line);border-radius:12px;background:rgba(255,255,255,.025);transition:background .15s,border-color .15s}',
-    '.rr-item:hover{background:rgba(255,255,255,.045);border-color:rgba(255,255,255,.16)}',
-    '.rr-film{border:0;border-radius:0;background:transparent}.rr-film+.rr-film{border-top:1px solid var(--line)}',
-    '.rr-title{display:flex;flex-wrap:wrap;align-items:center;gap:6px;font-size:15px;font-weight:600}.rr-title small{font-size:13px;font-weight:400;color:var(--muted)}',
-    '.rr-state{margin-top:4px;font-size:13px}.rr-item progress{display:block;width:100%;max-width:440px;height:5px;margin:8px 0 4px;appearance:none;border:0;border-radius:999px;overflow:hidden;background:var(--raised)}',
+    '.rp-view{--text:var(--jf-palette-text-primary,inherit);--muted:var(--jf-palette-text-secondary,currentColor);--line:var(--jf-palette-divider,rgba(128,128,128,.32));--raised:var(--jf-palette-action-hover,rgba(128,128,128,.18));--accent:var(--jf-palette-primary-main,#00a4dc);--bad:var(--jf-palette-error-light,#ef6f6c);--warn:#e5b454;--ok:#4cc38a;position:fixed;left:0;right:0;bottom:0;z-index:1000;overflow:auto;padding:24px 24px 48px;color:var(--text);background:var(--jf-palette-background-default,var(--rp-page-bg));line-height:1.45}',
+    '.rr-wrap{max-width:960px;margin:0 auto}',
+    '.rr-section-head{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px}.rr-section-head .sectionTitle{margin:0}.rr-top{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px}.rr-top h1{flex:1 0 auto;margin:0;font-size:24px;line-height:32px}',
+    '.rr-tools,.rr-actions,.rr-more-buttons{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center}',
+    '.rp-view .emby-button{margin:0;min-height:40px}.rp-view .sectionTitle{margin:0 0 8px}',
+    '.rr-tabs{display:flex;gap:8px;margin-top:16px;overflow-x:auto;border-bottom:1px solid var(--line);padding:4px 0}',
+    '.rr-tabs[hidden]{display:none}.rr-tabs .emby-button{flex:none;white-space:nowrap;border-bottom:4px solid transparent;border-radius:0}.rr-tabs .emby-button[aria-pressed=true]{border-bottom-color:var(--accent)}',
+    '.rr-meta,.rr-status{color:inherit;opacity:.72;font-size:13px;overflow-wrap:anywhere}',
+    '.rr-status:not(:empty),.rr-action:not(:empty){margin-top:12px}.rr-action{color:var(--bad)}',
+    '.rr-section{margin:24px 0 0}.rr-list,.rr-history{padding:0}',
+    '.rr-item,.rr-film{display:grid;grid-template-columns:48px minmax(0,1fr) auto;gap:8px 16px;align-items:start;padding:12px 0;border-bottom:1px solid var(--line);margin:0}',
+    '.rr-item .rp-poster,.rr-film .rp-poster{width:48px;border-radius:4px}',
+    '.rr-title{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 8px;font-size:16px;font-weight:600;line-height:24px;overflow-wrap:anywhere}.rr-title small{font-size:13px;font-weight:400;opacity:.72}',
+    '.rr-state{margin-top:4px;font-size:13px}.rr-item progress{display:block;width:100%;max-width:440px;height:4px;margin:8px 0 4px;appearance:none;border:0;border-radius:4px;overflow:hidden;background:var(--raised)}',
     '.rr-item progress::-webkit-progress-bar{background:var(--raised)}.rr-item progress::-webkit-progress-value{background:var(--accent)}.rr-item progress::-moz-progress-bar{background:var(--accent)}',
-    '.rr-error{margin-top:4px;color:var(--bad);font-size:13px;overflow-wrap:anywhere}.rr-meta{overflow-wrap:anywhere}',
-    '.rr-actions{display:flex;flex-direction:column;align-items:stretch;gap:6px;min-width:154px}',
-    '.rr-actions .ui-btn{height:32px;font-size:13px}',
-    '.rr-quiet{height:28px;margin:0;padding:0 8px;font:inherit;font-size:12px;color:var(--muted);background:none;border:0;border-radius:6px;cursor:pointer}.rr-quiet:hover{color:var(--text);background:rgba(255,255,255,.07)}.rr-quiet.rr-danger:not(.rr-remove):hover{color:var(--bad)}',
-    '.rr-film{grid-template-columns:40px minmax(0,1fr) auto;align-items:start}.rr-film .rp-poster{width:40px}.rr-film .rr-actions{align-self:center}',
-    '.rr-check:not(:empty){margin-top:16px;padding:14px 16px;border:1px solid var(--line);border-radius:12px;background:rgba(255,255,255,.03)}.rr-check h3{margin:12px 0 4px;font-size:13px;font-weight:600;color:var(--muted)}.rr-check h3:first-child{margin-top:0}.rr-checkrow{display:flex;flex-wrap:wrap;gap:4px 12px;padding:2px 0}.rr-checknote{margin-top:12px}',
-    '.rr-item{border-left:3px solid var(--tone,var(--line))}.rr-evgroup{margin-top:10px}.rr-evtitle{font-size:13px;font-weight:600}.rr-evbox{margin-top:8px}.rr-evbox>summary{cursor:pointer;color:var(--muted);font-size:12.5px}',
-    '.rr-event{display:grid;grid-template-columns:118px minmax(0,1fr);column-gap:12px;margin-top:4px;font-size:12.5px}.rr-event time{color:var(--muted);font-variant-numeric:tabular-nums}',
+    '.rr-error{margin-top:4px;color:var(--bad);font-size:13px;overflow-wrap:anywhere}',
+    '.rr-actions{justify-content:flex-end;align-items:flex-start}.rr-more{flex-basis:100%}.rr-more>summary,.rr-evbox>summary{cursor:pointer;padding:4px 0}',
+    '.rr-check:not(:empty){margin-top:16px;padding:12px 0;border-block:1px solid var(--line)}.rr-check h3{margin:12px 0 4px;font-size:13px;font-weight:600}.rr-check h3:first-child{margin-top:0}.rr-checkrow{display:flex;flex-wrap:wrap;gap:4px 12px;padding:4px 0}.rr-checknote{margin-top:12px}',
+    '.rr-evgroup,.rr-evbox{margin-top:8px}.rr-evtitle{font-size:13px;font-weight:600}.rr-evbox>summary{font-size:13px}',
+    '.rr-event{display:grid;grid-template-columns:120px minmax(0,1fr);column-gap:12px;margin-top:4px;font-size:12px}.rr-event time{opacity:.72;font-variant-numeric:tabular-nums}',
 
     /* Search section & cards */
     '.rp-search-section{margin-top:24px;padding-top:16px;border-top:1px solid rgba(255,255,255,.08)}',
@@ -325,14 +322,15 @@
 
     /* Menu entry */
     '[data-problems]::after{content:attr(data-problems);background:#d9453d;color:#fff;border-radius:1em;padding:0 .4em;margin-left:.2em;font-size:.75em;line-height:1.5}',
-    '.rp-nav{display:inline-flex;align-items:center;gap:.35em;color:inherit;text-decoration:none;cursor:pointer}',
+    '.rp-drawer[data-problems]::after{margin-inline-start:auto;flex:none}',
+    '.rp-nav:not(.rp-drawer){display:inline-flex;align-items:center;gap:.35em;color:inherit;text-decoration:none;cursor:pointer}',
 
     '@media (max-width:700px){',
     '.rp-overlay{padding:0}.rp-box{width:100%;height:100dvh;border:0;border-radius:0}.rp-head,.rp-scroll{--rp-inset:16px}.rp-head{padding-block:16px 12px}.rp-scroll{padding-top:4px}.rp-title .rp-poster{display:none}.rp-title h2{font-size:20px;line-height:24px}',
     '.rp-box .ui-btn,.rp-box .rp-field{height:44px}.rp-box .ui-btn.ui-icon{width:44px}.rp-bar .rp-text{flex-basis:100%}.rp-sort{flex:1}.rp-filter-option{min-height:36px}',
     '.rp-colhead{display:none}.rp-release{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px 12px}.rp-release>.rp-main,.rp-release>.ui-btn{grid-column:1/-1}',
-    '.rr-item,.rr-film{grid-template-columns:48px minmax(0,1fr);row-gap:8px;padding:12px}.rr-item .rp-poster{width:48px;align-self:start}.rr-actions{grid-column:1/-1;flex-direction:row;flex-wrap:wrap}',
-    '.rr-film{grid-template-columns:40px minmax(0,1fr)}.rr-event{grid-template-columns:1fr}}'
+    '.rp-view{padding:16px 16px 32px}.rr-top h1{flex-basis:100%}.rr-top .emby-button,.rr-tabs .emby-button,.rr-actions .emby-button{min-height:44px}',
+    '.rr-item,.rr-film{grid-template-columns:48px minmax(0,1fr);gap:8px 12px}.rr-actions{grid-column:2;justify-content:flex-start}.rr-event{grid-template-columns:1fr}}'
   ].join(''), document.head);
   css.setAttribute('data-rp', '1');
 
@@ -1214,6 +1212,14 @@
   var EVENT_TONES = { grabbed: 'var(--accent)', imported: 'var(--ok)', downloadFailed: 'var(--bad)', ignored: 'var(--warn)', deleted: 'var(--warn)' };
   var GROUPS = [['attention', ['attention', 'stalled', 'downloadFailed', 'lost']], ['progress', ['sent', 'downloading', 'queued', 'paused', 'importing']], ['waiting', ['waiting']], ['done', ['downloaded']]];
 
+  function requestButton(label, parent, click, className) {
+    var appearance = className && className.indexOf('button-submit') >= 0 ? 'raised' : 'button-flat';
+    var control = el('button', null, parent, 'emby-button ' + appearance + ' ' + (className || ''));
+    control.type = 'button';
+    el('span', label, control);
+    control.addEventListener('click', function () { click(control); });
+    return control;
+  }
   function closeView() {
     if (!view) return;
     clearInterval(view.timer);
@@ -1225,12 +1231,12 @@
     var node = el('div', null, document.body, 'rp-view');
     node.id = 'rpRequests';
     var color = getComputedStyle(document.body).backgroundColor;
-    node.style.background = !color || color === 'rgba(0, 0, 0, 0)' ? '#101010' : color;
+    node.style.setProperty('--rp-page-bg', !color || color === 'rgba(0, 0, 0, 0)' ? '#101010' : color);
     var wrap = el('div', null, node, 'rr-wrap');
     var head = el('div', null, wrap, 'rr-top');
     el('h1', t('requests'), head);
-    var updated = el('span', '', head, 'rr-meta');
-    var clearBtn = button(t('clearDone'), head, function () {
+    var toolbar = el('div', null, head, 'rr-tools');
+    var clearBtn = requestButton(t('clearDone'), null, function () {
       var doneItems = (lastMovies || []).filter(function (m) { return m.state === 'downloaded'; });
       if (!doneItems.length) return;
       clearBtn.disabled = true;
@@ -1238,15 +1244,11 @@
         return api('Dismiss', { MovieId: m.seriesId || m.movieId, IsSeries: Boolean(m.isSeries) }).catch(function () {});
       })).then(function () { clearBtn.disabled = false; signature = ''; load(true); });
     }, 'rr-clear');
-    clearBtn.style.display = 'none';
-    var chkBtn = button(t('chkTitle'), head, function () { runCheck(); }, 'rp-check');
-    chkBtn.insertBefore(icon('network_check'), chkBtn.firstChild);
-    var refBtn = button(t('refresh'), head, function () { load(true); }, 'rp-refresh');
-    refBtn.insertBefore(icon('refresh'), refBtn.firstChild);
+    requestButton(t('chkTitle'), toolbar, function () { runCheck(); }, 'rp-check');
+    requestButton(t('refresh'), toolbar, function () { load(true); }, 'rp-refresh');
     var tabs = el('div', null, wrap, 'rr-tabs');
     var activeTab = 'all';
-    var summary = el('div', null, wrap, 'rr-summary');
-    var status = el('div', '', wrap, 'rr-summary rr-status');
+    var status = el('div', '', wrap, 'rr-status');
     status.setAttribute('role', 'status');
     var actionStatus = el('div', '', wrap, 'rr-action');
     actionStatus.setAttribute('role', 'alert');
@@ -1264,7 +1266,6 @@
         loading = false;
         if (view !== state) return;
         status.textContent = movies.length ? '' : t('empty');
-        updated.textContent = t('updated') + ' ' + new Date().toLocaleTimeString();
         // Only rebuild when something other than progress changed, so focus and posters stay put.
         var next = JSON.stringify(movies, function (key, value) { return key === 'progress' || key === 'timeLeft' || key === 'speed' ? undefined : value; });
         lastMovies = movies;
@@ -1295,7 +1296,7 @@
     // Destructive actions need a second press.
     function action(label, parent, path, body, extra, confirm) {
       var armed = false;
-      var control = el('button', null, parent, 'rr-quiet ' + extra + (confirm ? ' rr-danger' : ''));
+      var control = el('button', null, parent, 'emby-button button-flat ' + extra);
       control.type = 'button';
       el('span', label, control);
       control.addEventListener('click', function () {
@@ -1388,20 +1389,16 @@
       groups.textContent = '';
       tabs.textContent = '';
       live = {};
-      var counts = [];
       var past = {};
       lastEvents.forEach(function (event) {
         var k = (event.isSeries ? 's:' : 'm:') + (event.tvdbId || event.tmdbId || event.title);
         (past[k] = past[k] || []).push(event);
       });
-      var doneCount = lastMovies.filter(function (m) { return m.state === 'downloaded'; }).length;
-      clearBtn.style.display = doneCount ? '' : 'none';
 
       var grouped = [];
       GROUPS.forEach(function (group) {
         var members = lastMovies.filter(function (m) { return group[1].indexOf(m.state) >= 0; });
         if (members.length) {
-          counts.push(members.length + ' ' + t(group[0]).toLowerCase());
           grouped.push({ key: group[0], members: members, tone: TONES[group[0]] });
         }
       });
@@ -1411,7 +1408,7 @@
         grouped.forEach(function (g) { tabDefs.push([g.key, t(g.key) + ' (' + g.members.length + ')']); });
         if (!tabDefs.some(function (td) { return td[0] === activeTab; })) activeTab = 'all';
         tabDefs.forEach(function (td) {
-          var tb = el('button', td[1], tabs, 'rp-chip');
+          var tb = el('button', td[1], tabs, 'emby-button button-flat');
           tb.type = 'button';
           tb.setAttribute('aria-pressed', String(activeTab === td[0]));
           tb.addEventListener('click', function () {
@@ -1422,10 +1419,13 @@
         });
       }
 
+      tabs.hidden = !grouped.length;
       grouped.forEach(function (g) {
         if (activeTab !== 'all' && activeTab !== g.key) return;
         var section = el('section', null, groups, 'rr-section');
-        el('h2', t(g.key) + ' (' + g.members.length + ')', section);
+        var heading = el('div', null, section, 'rr-section-head');
+        el('h2', t(g.key), heading, 'sectionTitle');
+        if (g.key === 'done') heading.appendChild(clearBtn);
         var list = el('div', null, section, 'rr-list');
         g.members.forEach(function (movie) {
           var key = (movie.isSeries ? 's:' : 'm:') + (movie.tvdbId || movie.tmdbId || movie.title);
@@ -1438,23 +1438,22 @@
       var others = activeTab === 'all' ? Object.keys(past).map(function (key) { return past[key]; }) : [];
       if (others.length) {
         var section = el('section', null, groups, 'rr-section');
-        el('h2', t('history'), section);
+        el('h2', t('history'), section, 'sectionTitle');
         var older = el('div', null, section, 'rr-history');
         others.forEach(function (events) {
-          var block = el('div', null, older, 'rr-film');
+          var block = el('div', null, older, 'listItem rr-film');
           poster(events[0].poster, block);
           var body = el('div', null, block, 'rp-main');
           el('div', events[0].title, body, 'rr-title');
           eventGroups(body, events);
           if (events[0].event === 'downloadFailed' && !events[0].isSeries) {
-            button(t('other'), el('div', null, block, 'rr-actions'), function () { retry(events[0]); }, 'rr-retry');
+            requestButton(t('other'), el('div', null, block, 'rr-actions'), function () { retry(events[0]); }, 'rr-retry');
           }
         });
       }
-      summary.textContent = counts.join(' · ');
     }
     function requestRow(parent, movie, events, tone) {
-      var row = el('div', null, parent, 'rr-item');
+      var row = el('div', null, parent, 'listItem rr-item');
       var retrying = recovering(movie.recovery);
       row.style.setProperty('--tone', retrying ? 'var(--accent)' : tone);
       poster(movie.poster, row);
@@ -1462,7 +1461,7 @@
       var title = el('div', null, body, 'rr-title');
       el('span', movie.title, title);
       if (movie.year) el('small', '(' + movie.year + ')', title);
-      el('span', t(movie.isSeries ? 'serie' : 'film'), title, 'ui-badge' + (movie.isSeries ? ' accent' : ''));
+      if (movie.isSeries) el('small', t('serie'), title);
       var stateLine = el('div', null, body, 'rr-state ui-dot');
       var activeBar = ['sent', 'queued', 'downloading', 'importing'].indexOf(movie.state) >= 0 || typeof movie.progress === 'number';
       var bar = activeBar ? el('progress', null, body) : null;
@@ -1500,29 +1499,39 @@
         detail = t(movie.protocol === 'usenet' ? 'stallUsenet' : 'stallTorrent') + (movie.clientState ? ' ' + t('clientSays') + ': ' + movie.clientState + '.' : '');
       }
       if (detail) el('div', detail, body, 'rr-error');
+      var past;
+      if (events.length || movie.release || movie.attempt > 1 || movie.monitored) {
+        past = el('details', null, body, 'rr-evbox');
+        past.open = failed && events.length > 0;
+        el('summary', events.length ? t('history') : t('requestDetails'), past);
+      }
       if (movie.attempt > 1) {
         var attemptLine = t('attemptN') + ' ' + movie.attempt + ' — ' + t('attemptSame') + ' ' + new Date(movie.previousAt).toLocaleString();
         if (movie.previousStall) attemptLine += '; ' + t('prevStall') + ' ' + movie.previousStall.progress + '% (' + new Date(movie.previousStall.at).toLocaleTimeString() + ')';
-        el('div', attemptLine + '.', body, 'rr-meta').style.color = 'var(--warn)';
+        el('div', attemptLine + '.', past, 'rr-meta').style.color = 'var(--warn)';
       }
-      if (movie.release) el('div', movie.release, body, 'rr-meta');
-      if (movie.monitored) el('div', t('monitored'), body, 'rr-meta').style.color = 'var(--warn)';
-      if (events.length) {
-        var past = el('details', null, body, 'rr-evbox');
-        past.open = failed;
-        el('summary', t('history') + ' (' + events.length + ')', past);
-        eventGroups(past, events);
-      }
+      if (movie.release) el('div', movie.release, past, 'rr-meta');
+      if (movie.monitored) el('div', t('monitored'), past, 'rr-meta').style.color = 'var(--warn)';
+      if (events.length) eventGroups(past, events);
 
       var actions = el('div', null, row, 'rr-actions');
-      if (movie.state === 'downloaded') button(t('open'), actions, function () { openInJellyfin(movie); }, 'button-submit');
+      var more;
+      function secondaryActions() {
+        if (!more) {
+          var menu = el('details', null, actions, 'rr-more');
+          el('summary', t('requestActions'), menu);
+          more = el('div', null, menu, 'rr-more-buttons');
+        }
+        return more;
+      }
+      if (movie.state === 'downloaded') requestButton(t('open'), actions, function () { openInJellyfin(movie); }, 'button-submit');
       if (!retrying && !movie.queueId && ['waiting', 'attention', 'downloadFailed', 'lost', 'downloaded'].indexOf(movie.state) >= 0) {
-        button(t(movie.state === 'waiting' ? 'choose' : 'other'), actions, function () { retry(movie); },
+        requestButton(t(movie.state === 'waiting' ? 'choose' : 'other'), movie.state === 'downloaded' ? secondaryActions() : actions, function () { retry(movie); },
           (movie.state === 'waiting' || failed ? 'button-submit ' : '') + 'rr-choose');
       }
       if (movie.queueId && ['stalled', 'attention'].indexOf(movie.state) >= 0) {
         var armed = false;
-        var swap = button(t('other'), actions, function () {
+        var swap = requestButton(t('other'), actions, function () {
           if (!armed) {
             armed = true;
             swap.firstElementChild.textContent = t('sure');
@@ -1539,16 +1548,16 @@
         }, 'button-submit rr-choose');
       }
       if (movie.queueId) {
-        action(t('cancel'), actions, 'Cancel', { QueueId: movie.queueId, Blocklist: false, IsSeries: Boolean(movie.isSeries) }, 'rr-cancel', true);
-        action(t('cancelBlock'), actions, 'Cancel', { QueueId: movie.queueId, Blocklist: true, IsSeries: Boolean(movie.isSeries) }, 'rr-block', true);
+        action(t('cancel'), secondaryActions(), 'Cancel', { QueueId: movie.queueId, Blocklist: false, IsSeries: Boolean(movie.isSeries) }, 'rr-cancel', true);
+        action(t('cancelBlock'), secondaryActions(), 'Cancel', { QueueId: movie.queueId, Blocklist: true, IsSeries: Boolean(movie.isSeries) }, 'rr-block', true);
       }
       if (movie.state === 'downloaded' && !movie.isSeries) {
-        if (movie.grabHistoryId) action(t('badFile'), actions, 'MarkFailed', { HistoryId: movie.grabHistoryId }, 'rr-bad', true);
+        if (movie.grabHistoryId) action(t('badFile'), secondaryActions(), 'MarkFailed', { HistoryId: movie.grabHistoryId }, 'rr-bad', true);
       }
       var itemId = movie.seriesId || movie.movieId;
-      if (movie.monitored) action(t('unmonitor'), actions, 'Unmonitor', { MovieId: itemId, IsSeries: Boolean(movie.isSeries) }, 'rr-unmonitor');
+      if (movie.monitored) action(t('unmonitor'), secondaryActions(), 'Unmonitor', { MovieId: itemId, IsSeries: Boolean(movie.isSeries) }, 'rr-unmonitor');
       if (!retrying && ['waiting', 'downloadFailed', 'lost', 'downloaded'].indexOf(movie.state) >= 0) {
-        action(t('remove'), actions, 'Dismiss', { MovieId: itemId, IsSeries: Boolean(movie.isSeries) }, 'rr-remove', movie.state === 'downloadFailed' || movie.state === 'lost');
+        action(t('remove'), secondaryActions(), 'Dismiss', { MovieId: itemId, IsSeries: Boolean(movie.isSeries) }, 'rr-remove', movie.state === 'downloadFailed' || movie.state === 'lost');
       }
     }
     state.timer = setInterval(function () { if (!document.hidden) load(++ticks % 3 === 0); }, 10000);
@@ -1765,10 +1774,29 @@
     document.querySelectorAll('.MuiDrawer-root li > a[href="#/home?tab=1"]').forEach(function (favorites) {
       var list = favorites.parentNode.parentNode;
       if (list.querySelector('.rp-drawer')) return;
-      var li = el('li', null, list, favorites.parentNode.className);
-      var a = link(li, favorites.className.replace('Mui-selected', '') + ' rp-drawer');
-      icon('downloading', a).style.minWidth = '56px';
-      el('span', t('requests'), a);
+      var iconSlot = favorites.querySelector('.MuiListItemIcon-root');
+      var label = favorites.querySelector('.MuiListItemText-primary');
+      if (!iconSlot || !label) return;
+      var li = favorites.parentNode.cloneNode(false);
+      li.classList.add('rp-drawer-row');
+      var a = favorites.cloneNode(true);
+      a.classList.remove('Mui-selected', 'Mui-focusVisible');
+      a.classList.add('rp-drawer', 'rp-nav');
+      a.removeAttribute('aria-current');
+      a.href = VIEW;
+      a.querySelector('.MuiListItemText-primary').textContent = t('requests');
+      var targetIcon = a.querySelector('.MuiListItemIcon-root');
+      var svg = targetIcon.querySelector('svg');
+      if (svg) {
+        svg.removeAttribute('data-testid');
+        var path = svg.querySelector('path');
+        if (path) path.setAttribute('d', 'M11 3h2v10l3.5-3.5 1.4 1.4L12 17l-5.9-6.1 1.4-1.4L11 13V3zm-6 16h14v2H5z');
+      } else {
+        targetIcon.textContent = '';
+        icon('downloading', targetIcon);
+      }
+      li.appendChild(a);
+      list.appendChild(li);
     });
     // Legacy layout: side drawer and header.
     document.querySelectorAll('.mainDrawer .customMenuOptions').forEach(function (options) {
@@ -1816,7 +1844,7 @@
     if (!yes) {
       closeView();
       clearRow();
-      document.querySelectorAll('.rp-nav,.rp-legacy-drawer').forEach(function (n) { n.remove(); });
+      document.querySelectorAll('.rp-nav,.rp-legacy-drawer,.rp-drawer-row').forEach(function (n) { n.remove(); });
       return;
     }
     // The address used before 1.4 leads to an empty page now.

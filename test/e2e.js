@@ -83,9 +83,27 @@ async function requestsPage(page) {
   await page.setViewportSize({ width: 390, height: 800 });
   await page.reload();
   await page.getByRole('button', { name: /menu/i }).first().click();
-  await page.locator('.rp-drawer').click();
+  const drawer = page.locator('.rp-drawer');
+  await drawer.locator('.MuiListItemText-primary').getByText('Requests', { exact: true }).waitFor();
+  assert.equal(await drawer.locator('.MuiListItemIcon-root svg').count(), 1);
+  const alignment = await drawer.evaluate(entry => {
+    const native = entry.closest('.MuiDrawer-root').querySelector('a[href="#/home?tab=1"]');
+    const position = (item, selector) => {
+      const row = item.getBoundingClientRect();
+      const child = item.querySelector(selector).getBoundingClientRect();
+      return [child.x - row.x, child.y + child.height / 2 - row.y - row.height / 2];
+    };
+    return ['.MuiListItemIcon-root svg', '.MuiListItemText-primary'].map(selector =>
+      [position(entry, selector), position(native, selector)]);
+  });
+  assert(alignment.every(([actual, expected]) => actual.every((value, i) => Math.abs(value - expected[i]) <= 1)),
+    'Requests follows the native drawer alignment');
+  await drawer.click();
   const requests = page.locator('#rpRequests');
   await requests.locator('.rr-state').waitFor();
+  assert.equal(await requests.locator('.rr-cancel').isVisible(), false, 'secondary actions start collapsed');
+  await requests.getByText('More actions', { exact: true }).click();
+  assert(await requests.locator('.rr-cancel').isVisible());
   assert((await requests.locator('.rr-state').innerText()).startsWith('Downloading · 50%'));
   assert.strictEqual(await requests.locator('.rr-choose').count(), 0);
   await requests.locator('.rr-evbox > summary').click();
@@ -105,14 +123,14 @@ async function requestsPage(page) {
   // The download client aborts: the request moves to "Needs attention" with a way forward.
   await fetch('http://127.0.0.1:7878/_fail');
   await requests.locator('.rp-refresh').click();
-  await requests.getByText('1 needs attention').waitFor();
+  await requests.getByRole('button', { name: 'Needs attention (1)', exact: true }).waitFor();
   const item = await requests.locator('.rr-item').innerText();
   for (const text of ['Download failed', 'still open', 'SABnzbd: Aborted, cannot be completed - https://sabnzbd.org/not-complete']) {
     assert(item.includes(text), `failed request should say "${text}": ${item}`);
   }
   await requests.locator('.rr-item img.rp-poster').waitFor();
   // Retrying searches straight away and marks the release that already failed.
-  assert.strictEqual(await requests.locator('.rr-summary').first().innerText(), '1 needs attention', 'summary counts the one failed request');
+  await requests.getByRole('button', { name: 'Needs attention (1)', exact: true }).waitFor();
   assert.strictEqual(await requests.locator('.rr-item').count(), 1, 'one card per film');
   assert((await requests.locator('.rr-evgroup').count()) >= 1, 'the film card lists its history grouped by kind');
   await requests.locator('.rr-choose').click();
