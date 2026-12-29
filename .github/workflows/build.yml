@@ -26,6 +26,8 @@ jobs:
           mkdir -p config/plugins/ReleasePicker_1.26.0.0
           cp dist/* config/plugins/ReleasePicker_1.26.0.0/
           docker run -d --name jellyfin --network host -v "$PWD/config:/config" jellyfin/jellyfin:12.4
+          # The upload test adds these as libraries.
+          docker exec jellyfin mkdir -p /tmp/rp-films /tmp/rp-shows
       - name: End-to-end test
         run: |
           npm install --no-save playwright@1
