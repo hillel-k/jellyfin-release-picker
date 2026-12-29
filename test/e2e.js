@@ -175,7 +175,8 @@ async function upload(page, ui) {
   const choose = async () => {
     await page.evaluate(() => { location.hash = '#/configurationpage?name=Release%20Picker'; });
     await page.reload();
-    await ui.locator('.rp-up-library').selectOption({ label: 'Films' });
+    await ui.locator('.rps-tab-upload').click();
+    await ui.getByRole('radio', { name: 'Films' }).click();
     await ui.locator('.rp-up-term').fill('Upload Test');
     await ui.locator('.rp-up-term').press('Enter');
     await ui.locator('.rp-up-select').click();
@@ -184,10 +185,10 @@ async function upload(page, ui) {
       { name: 'upload.test.en.srt', mimeType: 'text/plain', buffer: Buffer.from('1\n00:00:01,000 --> 00:00:02,000\nHi\n') }]);
   };
   await choose();
-  await ui.getByText('/tmp/rp-films/Upload Test (2021)/Upload Test (2021).mkv').waitFor();
+  await ui.locator('.rps-tree').getByText('Upload Test (2021).mkv', { exact: true }).waitFor();
   await page.screenshot({ path: 'preview/8-upload.png', fullPage: true });
   await ui.locator('.rp-up-go').click();
-  await ui.getByText('Uploaded.', { exact: false }).waitFor({ timeout: 60000 });
+  await ui.getByText('Upload Test is uploaded').waitFor({ timeout: 60000 });
   await ui.locator('.rp-up-open').waitFor({ timeout: 200000 });
   const again = await call('POST', '/ReleasePicker/Upload/Plan', request([file('x.mkv')], { Title: 'Upload Test', Year: 2021, ProviderId: '99' }));
   assert.strictEqual(again.status, 409, 'an existing file is never replaced');
@@ -232,6 +233,7 @@ async function preview(page, ui) {
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.evaluate(() => { location.hash = '#/configurationpage?name=Release%20Picker'; });
   await page.reload();
+  await ui.locator('.rps-tab-find').click();
   await ui.locator('.rp-term').fill('Example Movie');
   await ui.locator('.rp-term').press('Enter');
   await ui.getByText('Example Movie Returns').waitFor();
@@ -362,9 +364,10 @@ async function preview(page, ui) {
     await ok('POST', `/Plugins/${pluginId}/Configuration`, { ...config, AutoRetry: false });
 
     await page.reload();
-    await ui.locator('.rp-term').waitFor();
+    await ui.locator('.rps-tab-settings').click();
     assert.strictEqual(await ui.locator('.rp-key').inputValue(), '', 'saved key must not be echoed');
     for (const name of ['term', 'q', 'query']) await ok('GET', `/ReleasePicker/Search?${name}=Test`);
+    await ui.locator('.rps-tab-find').click();
     await ui.locator('.rp-term').fill('Test Movie');
     await ui.locator('.rp-term').press('Enter');
     await ui.locator('.rp-choose').click();

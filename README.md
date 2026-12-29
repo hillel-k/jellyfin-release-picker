@@ -6,7 +6,7 @@ Jellyfin 12 plugin (admins only): search a movie, add it to Radarr, choose the r
 1. In Jellyfin: **Dashboard → Plugins → Repositories**, add
    `https://github.com/hillel-k/jellyfin-release-picker/releases/latest/download/manifest.json`
 2. Install **Release Picker** from the catalog and restart Jellyfin.
-3. Open **Release Picker** in the dashboard menu, enter the Radarr address and API key, press **Connect**, choose a profile and root folder, then **Save**.
+3. Open **Release Picker** in the dashboard menu and, on the **Settings** tab, enter the Radarr address and API key, press **Connect**, choose a profile and root folder, then **Save**.
 
 ## Search page
 Admins also get a **Download with Radarr** row under Jellyfin's search results: click a movie, press **Choose release**, then **Download**. It works in the web client and apps built on it, not in native TV apps. Hard-refresh the browser after installing.
@@ -28,7 +28,7 @@ The picker follows the submitted release and offers a fresh list when the downlo
 **Requests** (**Demandes** in French) in Jellyfin's main menu shows history and lists the movies picked through this plugin and their state: waiting, queued, downloading, importing, downloaded or needs attention. They are tracked by a `release-picker` tag in Radarr, so movies added before 1.2.0 appear once you open **Choose release** on them again.
 
 ## Upload your own files
-The settings page has an **Upload** section: pick a films or TV shows library, find the title, choose the video (and subtitle) files, check the destination paths and press **Upload**.
+The plugin page has an **Upload** tab: pick a films or TV shows library and the title, drop in the video (and subtitle) files, check the folders and names that will be created and press **Upload**.
 
 ```
 <library>/Title (2024)/Title (2024).mkv

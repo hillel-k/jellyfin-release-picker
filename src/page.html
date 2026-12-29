@@ -1,111 +1,218 @@
 <div id="releasePickerPage" data-role="page" class="page type-interior pluginConfigurationPage" data-require="emby-input,emby-button,emby-select,emby-checkbox">
   <style>
-    #releasePickerPage .rp-settings-layout { max-width: 880px; }
-    #releasePickerPage .rp-settings-heading { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin-bottom: 16px; }
-    #releasePickerPage .rp-settings-heading .sectionTitle { margin: 0; }
-    #releasePickerPage .rp-settings-section { border-top: 1px solid rgba(128, 128, 128, .32); padding-top: 16px; margin: 0 0 24px; }
-    #releasePickerPage .rp-settings-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 248px), 1fr)); gap: 4px 16px; align-items: start; }
-    #releasePickerPage .rp-settings-connect, #releasePickerPage .rp-settings-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 0 0 16px; }
-    #releasePickerPage .rp-settings-connect .emby-button, #releasePickerPage .rp-settings-actions .emby-button { margin: 0; }
-    #releasePickerPage .rp-settings-search { margin-top: 24px; }
-    #releasePickerPage .rp-upload [hidden] { display: none !important; }
-    #releasePickerPage .rp-up-file { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; padding: 8px 0; border-bottom: 1px solid rgba(128, 128, 128, .2); }
-    #releasePickerPage .rp-up-name { flex: 1 1 240px; min-width: 0; overflow-wrap: anywhere; }
-    #releasePickerPage .rp-up-file input { width: 5em; margin-left: .5em; font: inherit; color: inherit; background: rgba(128, 128, 128, .15); border: 1px solid rgba(128, 128, 128, .5); border-radius: .2em; padding: .3em; }
-    #releasePickerPage .rp-up-preview { margin: 8px 0 16px; overflow-wrap: anywhere; }
-    #releasePickerPage .rp-up-preview code { display: block; white-space: normal; }
-    #releasePickerPage .rp-up-warning { color: #e5a00d; }
-    #releasePickerPage .rp-up-progress { display: block; width: 100%; margin: 8px 0; }
+    /* Spacing and type on a 4pt grid. Colours, inputs and buttons stay Jellyfin's own. */
+    #releasePickerPage .rps-layout { max-width: 720px; }
+    #releasePickerPage [hidden], #releasePickerPage label:empty { display: none !important; }
+    #releasePickerPage h2, #releasePickerPage h3, #releasePickerPage h4, #releasePickerPage p { margin: 0; }
+    #releasePickerPage h2 { font-size: 24px; line-height: 32px; }
+    #releasePickerPage h3 { font-size: 20px; line-height: 28px; font-weight: 600; }
+    #releasePickerPage h4 { font-size: 16px; line-height: 24px; font-weight: 600; }
+    #releasePickerPage .rps-muted, #releasePickerPage .fieldDescription { font-size: 12px; line-height: 16px; opacity: .7; margin: 0; padding: 0; }
+    #releasePickerPage .rps-header { display: flex; align-items: baseline; gap: 8px; margin: 0 0 16px; }
+    #releasePickerPage .rps-tabs { display: flex; gap: 4px; margin: 0 0 24px; border-bottom: 1px solid rgba(128, 128, 128, .32); }
+    #releasePickerPage .rps-tabs .emby-button { margin: 0 0 -1px; padding: 12px 16px; border-radius: 0; background: none; color: inherit; opacity: .7; border-bottom: 2px solid transparent; }
+    #releasePickerPage .rps-tabs .emby-button[aria-selected="true"] { opacity: 1; border-bottom-color: #00a4dc; }
+    #releasePickerPage .rps-stack { display: flex; flex-direction: column; gap: 16px; }
+    #releasePickerPage .rps-sections { display: flex; flex-direction: column; gap: 32px; }
+    #releasePickerPage .rps-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 16px; align-items: start; }
+    #releasePickerPage .rps-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+    #releasePickerPage .inputContainer, #releasePickerPage .selectContainer, #releasePickerPage .checkboxContainer { margin: 0; min-width: 0; }
+    #releasePickerPage .inputLabel, #releasePickerPage .selectLabel { display: block; margin: 0 0 4px; font-size: 14px; line-height: 20px; }
+    #releasePickerPage input.emby-input, #releasePickerPage select.emby-select { height: 40px; padding-top: 0; padding-bottom: 0; font-size: 16px; }
+    #releasePickerPage .fieldDescription.rps-help { margin-top: 4px; }
+    #releasePickerPage .emby-button.raised { margin: 0; min-height: 40px; padding: 8px 16px; }
+    #releasePickerPage .rps-searchrow { display: flex; align-items: flex-end; gap: 8px; }
+    #releasePickerPage .rps-searchrow .inputContainer { flex: 1; }
+
+    /* Upload steps */
+    #releasePickerPage .rps-step { display: grid; grid-template-columns: 24px minmax(0, 1fr); gap: 0 12px; }
+    #releasePickerPage .rps-num { width: 24px; height: 24px; border-radius: 12px; display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700; background: #00a4dc; color: #000; }
+    #releasePickerPage .rps-step > h3 { align-self: center; font-size: 16px; line-height: 24px; margin-bottom: 12px; }
+    #releasePickerPage .rps-step > .rps-stack { grid-column: 2; min-width: 0; }
+    #releasePickerPage .rps-choices { display: flex; flex-wrap: wrap; gap: 8px; }
+    #releasePickerPage .rps-choices .emby-button[aria-checked="true"] { background: #00a4dc; color: #000; }
+
+    /* Posters */
+    #releasePickerPage .rps-posters { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 16px 12px; }
+    #releasePickerPage .rps-posters:empty { display: none; }
+    #releasePickerPage .rps-poster { display: flex; flex-direction: column; align-self: start; align-items: stretch; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; min-width: 0; }
+    #releasePickerPage .rps-art { position: relative; display: flex; align-items: center; justify-content: center; aspect-ratio: 2 / 3; border-radius: 4px; overflow: hidden; background: rgba(128, 128, 128, .2); margin-bottom: 4px; outline: 2px solid transparent; outline-offset: 2px; }
+    #releasePickerPage .rps-art .material-icons { font-size: 48px; opacity: .4; }
+    #releasePickerPage .rps-art img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+    #releasePickerPage .rps-poster:hover .rps-art, #releasePickerPage .rps-poster:focus-visible .rps-art { outline-color: #00a4dc; }
+    #releasePickerPage .rps-poster-title { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 14px; line-height: 20px; }
+    #releasePickerPage .rps-poster .rps-muted { display: block; }
+    #releasePickerPage .rps-selected { display: flex; align-items: center; gap: 12px; padding: 8px; border-radius: 4px; background: rgba(128, 128, 128, .12); }
+    #releasePickerPage .rps-selected .rps-art { flex: 0 0 48px; margin: 0; }
+    #releasePickerPage .rps-selected .rps-art .material-icons { font-size: 24px; }
+    #releasePickerPage .rps-grow { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+
+    /* Files */
+    #releasePickerPage .rps-drop { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 24px 16px; border: 2px dashed rgba(128, 128, 128, .5); border-radius: 8px; text-align: center; }
+    #releasePickerPage .rps-drop.rps-over { border-color: #00a4dc; background: rgba(0, 164, 220, .12); }
+    #releasePickerPage .rps-drop.rps-compact { flex-direction: row; justify-content: space-between; flex-wrap: wrap; padding: 8px 12px; }
+    #releasePickerPage .rps-drop.rps-compact > .material-icons { display: none; }
+    #releasePickerPage .rps-file { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 8px 0; border-bottom: 1px solid rgba(128, 128, 128, .24); }
+    #releasePickerPage .rps-file .rps-grow { flex-basis: 200px; font-size: 14px; line-height: 20px; }
+    #releasePickerPage .rps-file label { display: flex; align-items: center; gap: 8px; font-size: 12px; line-height: 16px; }
+    #releasePickerPage .rps-file input.emby-input { width: 64px; }
+    #releasePickerPage .rps-remove { margin: 0; padding: 8px; }
+
+    /* Review, progress, done */
+    #releasePickerPage .rps-panel { display: flex; flex-direction: column; gap: 12px; padding: 16px; border-radius: 8px; background: rgba(128, 128, 128, .12); }
+    #releasePickerPage .rps-tree { display: flex; flex-direction: column; gap: 4px; font-size: 14px; line-height: 20px; }
+    #releasePickerPage .rps-node { display: flex; align-items: flex-start; gap: 8px; overflow-wrap: anywhere; }
+    #releasePickerPage .rps-node .material-icons { font-size: 16px; line-height: 20px; opacity: .7; }
+    #releasePickerPage .rps-warning { display: flex; gap: 8px; color: #e5a00d; font-size: 14px; line-height: 20px; }
+    #releasePickerPage .rps-warning .material-icons { font-size: 20px; }
+    #releasePickerPage .rps-percent { font-size: 24px; line-height: 32px; font-weight: 600; font-variant-numeric: tabular-nums; }
+    #releasePickerPage .rps-bar { height: 8px; border-radius: 4px; overflow: hidden; background: rgba(128, 128, 128, .32); }
+    #releasePickerPage .rps-bar > div { height: 100%; width: 0; background: #00a4dc; transition: width .2s; }
+    #releasePickerPage .rps-done { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 32px 16px; text-align: center; }
+    #releasePickerPage .rps-done > .material-icons { font-size: 48px; color: #52b54b; }
+    #releasePickerPage .rps-status { font-size: 14px; line-height: 20px; }
+    #releasePickerPage .rps-status:empty { display: none; }
+
+    /* Settings */
+    #releasePickerPage .rps-sections > section + section:not(.rps-step) { border-top: 1px solid rgba(128, 128, 128, .32); padding-top: 32px; }
+    #releasePickerPage .rps-narrow { max-width: 240px; }
+    #releasePickerPage .rps-savebar { position: sticky; bottom: 0; z-index: 2; display: flex; align-items: center; gap: 12px; margin-top: 24px; padding: 12px 0; background: #101010; border-top: 1px solid rgba(128, 128, 128, .32); }
   </style>
-  <div data-role="content"><div class="content-primary rp-settings-layout">
-    <div class="rp-settings-heading">
-      <h2 class="sectionTitle">Release Picker</h2>
-      <span class="rp-version fieldDescription" hidden></span>
+  <div data-role="content"><div class="content-primary rps-layout">
+    <div class="rps-header">
+      <h2>Release Picker</h2>
+      <span class="rp-version rps-muted" hidden></span>
     </div>
-    <form class="rp-settings">
-    <section class="verticalSection rp-settings-section" aria-labelledby="RadarrHeading">
-      <div class="rp-settings-heading"><h3 id="RadarrHeading" class="sectionTitle">Radarr</h3><span class="fieldDescription">Movies</span></div>
-      <div class="rp-settings-grid">
-        <div class="inputContainer"><label class="inputLabel inputLabelUnfocused" for="RadarrUrl">Radarr address</label><input is="emby-input" id="RadarrUrl" class="rp-url" type="url" placeholder="http://192.168.1.10:7878"></div>
-        <div class="inputContainer"><label class="inputLabel inputLabelUnfocused" for="RadarrKey">Radarr API key</label><input is="emby-input" id="RadarrKey" class="rp-key" type="password" autocomplete="new-password" aria-describedby="RadarrKeyHelp"><div id="RadarrKeyHelp" class="fieldDescription">Find this in Radarr under Settings → General.</div></div>
-      </div>
-      <div class="rp-settings-connect">
-        <button is="emby-button" type="button" class="raised rp-connect"><span>Connect</span></button>
-        <div class="fieldDescription rp-radarr-status" role="status"></div>
-      </div>
-      <div class="rp-settings-grid">
-        <div class="selectContainer"><label class="selectLabel" for="RadarrProfile">Radarr quality profile</label><select is="emby-select" id="RadarrProfile" class="rp-profile emby-select-withcolor"><option value="">Connect to load choices</option></select></div>
-        <div class="selectContainer"><label class="selectLabel" for="RadarrRoot">Radarr root folder</label><select is="emby-select" id="RadarrRoot" class="rp-root emby-select-withcolor"><option value="">Connect to load choices</option></select></div>
-      </div>
-    </section>
-    <section class="verticalSection rp-settings-section" aria-labelledby="SonarrHeading">
-      <div class="rp-settings-heading"><h3 id="SonarrHeading" class="sectionTitle">Sonarr</h3><span class="fieldDescription">TV shows · Optional</span></div>
-      <div class="rp-settings-grid">
-        <div class="inputContainer"><label class="inputLabel inputLabelUnfocused" for="SonarrUrl">Sonarr address</label><input is="emby-input" id="SonarrUrl" class="rp-sonarr-url" type="url" placeholder="http://192.168.1.10:8989"></div>
-        <div class="inputContainer"><label class="inputLabel inputLabelUnfocused" for="SonarrKey">Sonarr API key</label><input is="emby-input" id="SonarrKey" class="rp-sonarr-key" type="password" autocomplete="new-password" aria-describedby="SonarrKeyHelp"><div id="SonarrKeyHelp" class="fieldDescription">Find this in Sonarr under Settings → General.</div></div>
-      </div>
-      <div class="rp-settings-connect">
-        <button is="emby-button" type="button" class="raised rp-sonarr-connect"><span>Connect Sonarr</span></button>
-        <div class="fieldDescription rp-sonarr-status" role="status"></div>
-      </div>
-      <div class="rp-settings-grid">
-        <div class="selectContainer"><label class="selectLabel" for="SonarrProfile">Sonarr quality profile</label><select is="emby-select" id="SonarrProfile" class="rp-sonarr-profile emby-select-withcolor"><option value="">Connect to load choices</option></select></div>
-        <div class="selectContainer"><label class="selectLabel" for="SonarrRoot">Sonarr root folder</label><select is="emby-select" id="SonarrRoot" class="rp-sonarr-root emby-select-withcolor"><option value="">Connect to load choices</option></select></div>
-      </div>
-    </section>
-    <section class="verticalSection rp-settings-section" aria-labelledby="RankingHeading">
-      <div class="rp-settings-heading"><h3 id="RankingHeading" class="sectionTitle">Release ranking</h3></div>
-      <div class="rp-settings-grid">
-        <div class="inputContainer"><label class="inputLabel inputLabelUnfocused" for="PickerRetention">Usenet retention (days)</label><input is="emby-input" id="PickerRetention" class="rp-retention" type="number" min="0" aria-describedby="PickerRetentionHelp"><div id="PickerRetentionHelp" class="fieldDescription">Use 0 to ignore provider retention.</div></div>
-        <div class="inputContainer"><label class="inputLabel inputLabelUnfocused" for="PickerSeeders">Minimum torrent seeders</label><input is="emby-input" id="PickerSeeders" class="rp-seeders" type="number" min="0" aria-describedby="PickerSeedersHelp"><div id="PickerSeedersHelp" class="fieldDescription">Torrents below this threshold are skipped in automatic picks.</div></div>
-      </div>
-      <div class="checkboxContainer"><label class="emby-checkbox-label"><input is="emby-checkbox" type="checkbox" class="rp-usenet"><span>Prefer Usenet when an eligible release is available</span></label></div>
-      <div class="checkboxContainer"><label class="emby-checkbox-label"><input is="emby-checkbox" type="checkbox" class="rp-fresh"><span>Prefer newer Usenet posts</span></label></div>
-    </section>
-    <section class="verticalSection rp-settings-section" aria-labelledby="RecoveryHeading">
-      <div class="rp-settings-heading"><h3 id="RecoveryHeading" class="sectionTitle">Download recovery</h3></div>
-      <div class="checkboxContainer"><label class="emby-checkbox-label"><input is="emby-checkbox" type="checkbox" class="rp-autoretry"><span>Automatically retry failed downloads</span></label></div>
-      <div class="inputContainer"><label class="inputLabel inputLabelUnfocused" for="PickerRetries">Additional attempts per request</label><input is="emby-input" id="PickerRetries" class="rp-retries" type="number" min="0" max="5" aria-describedby="PickerRetriesHelp"><div id="PickerRetriesHelp" class="fieldDescription">Applies to movies and matching Sonarr episodes.</div></div>
-    </section>
-    <div class="rp-settings-actions">
-      <button is="emby-button" type="submit" class="raised button-submit rp-save"><span>Save settings</span></button>
-      <div class="fieldDescription rp-save-status" role="status"></div>
+    <div class="rps-tabs" role="tablist">
+      <button is="emby-button" type="button" role="tab" class="rps-tab-upload" data-tab="upload"><span>Upload</span></button>
+      <button is="emby-button" type="button" role="tab" class="rps-tab-find" data-tab="find"><span>Find a movie</span></button>
+      <button is="emby-button" type="button" role="tab" class="rps-tab-settings" data-tab="settings"><span>Settings</span></button>
     </div>
-    </form>
-    <section class="verticalSection rp-settings-section rp-upload" aria-labelledby="UploadHeading">
-      <div class="rp-settings-heading"><h3 id="UploadHeading" class="sectionTitle">Upload</h3><span class="fieldDescription">Add your own video files to a library</span></div>
-      <div class="rp-settings-grid">
-        <div class="selectContainer"><label class="selectLabel" for="UploadLibrary">Library</label><select is="emby-select" id="UploadLibrary" class="rp-up-library emby-select-withcolor"></select></div>
-        <div class="selectContainer rp-up-folder" hidden><label class="selectLabel" for="UploadLocation">Folder</label><select is="emby-select" id="UploadLocation" class="rp-up-location emby-select-withcolor"></select></div>
+
+    <div role="tabpanel" data-panel="upload" hidden>
+      <div class="rps-sections rp-up-steps">
+        <section class="rps-step">
+          <span class="rps-num">1</span><h3>Choose a title</h3>
+          <div class="rps-stack">
+            <div class="rps-choices rp-up-libraries" role="radiogroup" aria-label="Library"></div>
+            <div class="selectContainer rp-up-folder" hidden><label class="selectLabel" for="UploadLocation">Folder</label><select is="emby-select" id="UploadLocation" class="rp-up-location emby-select-withcolor"></select></div>
+            <div class="fieldDescription rp-up-space"></div>
+            <form class="rp-up-search rps-searchrow">
+              <div class="inputContainer"><label class="inputLabel inputLabelUnfocused" for="UploadTerm">Title</label><input is="emby-input" id="UploadTerm" class="rp-up-term" type="search" required></div>
+              <button is="emby-button" type="submit" class="raised rp-up-find"><span>Search</span></button>
+            </form>
+            <div class="rps-posters rp-up-results"></div>
+            <div class="rps-selected rp-up-selected" hidden>
+              <div class="rps-art rp-up-art"></div>
+              <div class="rps-grow"><h4 class="rp-up-chosen"></h4><div class="rps-muted rp-up-kind"></div></div>
+              <button is="emby-button" type="button" class="raised rp-up-change"><span>Change</span></button>
+            </div>
+          </div>
+        </section>
+        <section class="rps-step rp-up-step2" hidden>
+          <span class="rps-num">2</span><h3>Add files</h3>
+          <div class="rps-stack">
+            <div class="rps-drop">
+              <span class="material-icons file_upload" aria-hidden="true"></span>
+              <span class="rp-up-hint">Drop video and subtitle files here</span>
+              <button is="emby-button" type="button" class="raised rp-up-browse"><span>Choose files</span></button>
+              <input class="rp-up-input" type="file" multiple hidden accept=".mkv,.mp4,.m4v,.avi,.mov,.ts,.m2ts,.wmv,.webm,.mpg,.mpeg,.srt,.ass,.ssa,.vtt,.sub,.idx,.sup">
+            </div>
+            <div class="rp-up-files" hidden></div>
+          </div>
+        </section>
+        <section class="rps-step rp-up-step3" hidden>
+          <span class="rps-num">3</span><h3>Check and upload</h3>
+          <div class="rps-stack">
+            <div class="rps-panel rp-up-preview" hidden></div>
+            <div class="rps-panel rp-up-running" hidden>
+              <div class="rps-row"><span class="rps-percent rp-up-percent">0%</span><span class="rps-grow rps-muted rp-up-rate"></span></div>
+              <div class="rps-bar" role="progressbar" aria-label="Upload progress" aria-valuemin="0" aria-valuemax="100"><div></div></div>
+            </div>
+            <div class="rps-status rp-up-status" role="status"></div>
+            <div class="rps-row">
+              <button is="emby-button" type="button" class="raised button-submit rp-up-go" disabled><span>Upload</span></button>
+              <button is="emby-button" type="button" class="raised rp-up-cancel" hidden><span>Cancel upload</span></button>
+            </div>
+          </div>
+        </section>
       </div>
-      <form class="rp-up-search">
-        <div class="inputContainer"><label class="inputLabel inputLabelUnfocused" for="UploadTerm">Title to upload</label><input is="emby-input" id="UploadTerm" class="rp-up-term" type="search" required></div>
-        <button is="emby-button" type="submit" class="raised rp-up-find"><span>Find title</span></button>
-      </form>
-      <div class="rp-up-results"></div>
-      <div class="rp-up-details" hidden>
-        <h4 class="rp-up-chosen"></h4>
-        <div class="inputContainer"><label class="inputLabel inputLabelUnfocused" for="UploadFiles">Video and subtitle files</label><input is="emby-input" id="UploadFiles" class="rp-up-input" type="file" multiple accept=".mkv,.mp4,.m4v,.avi,.mov,.ts,.m2ts,.wmv,.webm,.mpg,.mpeg,.srt,.ass,.ssa,.vtt,.sub,.idx,.sup"></div>
-        <div class="rp-up-files"></div>
-        <div class="rp-up-preview fieldDescription"></div>
-        <div class="rp-settings-actions">
-          <button is="emby-button" type="button" class="raised button-submit rp-up-go" disabled><span>Upload</span></button>
-          <button is="emby-button" type="button" class="raised rp-up-cancel" hidden><span>Cancel upload</span></button>
-          <a is="emby-linkbutton" class="raised emby-button rp-up-open" hidden><span>Open in Jellyfin</span></a>
+      <div class="rps-done rp-up-done" hidden>
+        <span class="material-icons check_circle" aria-hidden="true"></span>
+        <h3 class="rp-up-done-title"></h3>
+        <div class="rps-status rp-up-done-status" role="status"></div>
+        <div class="rps-row">
+          <a is="emby-linkbutton" class="raised button-submit emby-button rp-up-open" hidden><span>Open in Jellyfin</span></a>
+          <button is="emby-button" type="button" class="raised rp-up-again"><span>Upload another</span></button>
         </div>
-        <progress class="rp-up-progress" max="1" value="0" hidden></progress>
       </div>
-      <div class="fieldDescription rp-up-status" role="status"></div>
-    </section>
-    <section class="verticalSection rp-settings-section rp-settings-search" aria-labelledby="SearchHeading">
-      <div class="rp-settings-heading"><h3 id="SearchHeading" class="sectionTitle">Find a movie</h3></div>
-      <form class="rp-search">
-        <div class="inputContainer"><label class="inputLabel inputLabelUnfocused" for="PickerTerm">Movie title</label><input is="emby-input" id="PickerTerm" class="rp-term" type="search" required></div>
-        <button is="emby-button" type="submit" class="raised"><span>Search</span></button>
+    </div>
+
+    <div role="tabpanel" data-panel="find" hidden>
+      <div class="rps-stack">
+        <form class="rp-search rps-searchrow">
+          <div class="inputContainer"><label class="inputLabel inputLabelUnfocused" for="PickerTerm">Movie title</label><input is="emby-input" id="PickerTerm" class="rp-term" type="search" required></div>
+          <button is="emby-button" type="submit" class="raised"><span>Search</span></button>
+        </form>
+        <div class="rps-status rp-status" role="status"></div>
+        <div class="rp-results rps-posters"></div>
+      </div>
+    </div>
+
+    <div role="tabpanel" data-panel="settings" hidden>
+      <form class="rp-settings">
+        <div class="rps-sections">
+          <section class="rps-service rps-stack" aria-labelledby="RadarrHeading">
+            <div><h3 id="RadarrHeading">Radarr</h3><p class="rps-muted">Movies</p></div>
+            <div class="rps-grid">
+              <div class="inputContainer"><label class="inputLabel inputLabelUnfocused" for="RadarrUrl">Address</label><input is="emby-input" id="RadarrUrl" class="rp-url" type="url" placeholder="http://192.168.1.10:7878"></div>
+              <div class="inputContainer"><label class="inputLabel inputLabelUnfocused" for="RadarrKey">API key</label><input is="emby-input" id="RadarrKey" class="rp-key" type="password" autocomplete="new-password" aria-describedby="RadarrKeyHelp"><div id="RadarrKeyHelp" class="fieldDescription rps-help">In Radarr: Settings → General.</div></div>
+            </div>
+            <div class="rps-row">
+              <button is="emby-button" type="button" class="raised rp-connect"><span>Connect</span></button>
+              <div class="rps-status rp-radarr-status" role="status"></div>
+            </div>
+            <div class="rps-grid">
+              <div class="selectContainer"><label class="selectLabel" for="RadarrProfile">Quality profile</label><select is="emby-select" id="RadarrProfile" class="rp-profile emby-select-withcolor"><option value="">Connect to load choices</option></select></div>
+              <div class="selectContainer"><label class="selectLabel" for="RadarrRoot">Root folder</label><select is="emby-select" id="RadarrRoot" class="rp-root emby-select-withcolor"><option value="">Connect to load choices</option></select></div>
+            </div>
+          </section>
+          <section class="rps-service rps-stack" aria-labelledby="SonarrHeading">
+            <div><h3 id="SonarrHeading">Sonarr</h3><p class="rps-muted">TV shows · Optional</p></div>
+            <div class="rps-grid">
+              <div class="inputContainer"><label class="inputLabel inputLabelUnfocused" for="SonarrUrl">Address</label><input is="emby-input" id="SonarrUrl" class="rp-sonarr-url" type="url" placeholder="http://192.168.1.10:8989"></div>
+              <div class="inputContainer"><label class="inputLabel inputLabelUnfocused" for="SonarrKey">API key</label><input is="emby-input" id="SonarrKey" class="rp-sonarr-key" type="password" autocomplete="new-password" aria-describedby="SonarrKeyHelp"><div id="SonarrKeyHelp" class="fieldDescription rps-help">In Sonarr: Settings → General.</div></div>
+            </div>
+            <div class="rps-row">
+              <button is="emby-button" type="button" class="raised rp-sonarr-connect"><span>Connect</span></button>
+              <div class="rps-status rp-sonarr-status" role="status"></div>
+            </div>
+            <div class="rps-grid">
+              <div class="selectContainer"><label class="selectLabel" for="SonarrProfile">Quality profile</label><select is="emby-select" id="SonarrProfile" class="rp-sonarr-profile emby-select-withcolor"><option value="">Connect to load choices</option></select></div>
+              <div class="selectContainer"><label class="selectLabel" for="SonarrRoot">Root folder</label><select is="emby-select" id="SonarrRoot" class="rp-sonarr-root emby-select-withcolor"><option value="">Connect to load choices</option></select></div>
+            </div>
+          </section>
+          <section class="rps-group rps-stack" aria-labelledby="RankingHeading">
+            <h3 id="RankingHeading">Release ranking</h3>
+            <div class="rps-grid">
+              <div class="inputContainer"><label class="inputLabel inputLabelUnfocused" for="PickerRetention">Usenet retention (days)</label><input is="emby-input" id="PickerRetention" class="rp-retention" type="number" min="0" aria-describedby="PickerRetentionHelp"><div id="PickerRetentionHelp" class="fieldDescription rps-help">0 ignores provider retention.</div></div>
+              <div class="inputContainer"><label class="inputLabel inputLabelUnfocused" for="PickerSeeders">Minimum torrent seeders</label><input is="emby-input" id="PickerSeeders" class="rp-seeders" type="number" min="0" aria-describedby="PickerSeedersHelp"><div id="PickerSeedersHelp" class="fieldDescription rps-help">Automatic picks skip torrents below this.</div></div>
+            </div>
+            <div class="checkboxContainer"><label class="emby-checkbox-label"><input is="emby-checkbox" type="checkbox" class="rp-usenet"><span>Prefer Usenet when an eligible release is available</span></label></div>
+            <div class="checkboxContainer"><label class="emby-checkbox-label"><input is="emby-checkbox" type="checkbox" class="rp-fresh"><span>Prefer newer Usenet posts</span></label></div>
+          </section>
+          <section class="rps-group rps-stack" aria-labelledby="RecoveryHeading">
+            <h3 id="RecoveryHeading">Download recovery</h3>
+            <div class="checkboxContainer"><label class="emby-checkbox-label"><input is="emby-checkbox" type="checkbox" class="rp-autoretry"><span>Automatically retry failed downloads</span></label></div>
+            <div class="inputContainer rps-narrow"><label class="inputLabel inputLabelUnfocused" for="PickerRetries">Extra attempts per request</label><input is="emby-input" id="PickerRetries" class="rp-retries" type="number" min="0" max="5"></div>
+          </section>
+        </div>
+        <div class="rps-savebar">
+          <button is="emby-button" type="submit" class="raised button-submit rp-save"><span>Save settings</span></button>
+          <div class="rps-status rp-save-status" role="status"></div>
+        </div>
       </form>
-      <div class="fieldDescription rp-status" role="status"></div>
-      <div class="rp-results"></div>
-    </section>
+    </div>
   </div></div>
   <script type="text/javascript">
   (function () {
@@ -132,26 +239,44 @@
       parent.appendChild(b);
       return b;
     }
-    // Jellyfin's standard list row: leading image or icon, text lines, then the action.
-    function item(list, icon, image, lines) {
-      var row = el('div', undefined, list, 'listItem listItem-border');
-      var lead = el('span', undefined, row, 'listItemIcon material-icons ' + icon);
-      lead.setAttribute('aria-hidden', 'true');
-      if (image) {
-        var img = el('img', undefined, row);
-        img.alt = '';
-        img.style.cssText = 'width:4em;margin-right:1em;border-radius:.2em';
-        img.onload = function () { lead.remove(); };
-        img.onerror = function () { img.remove(); };
-        img.src = image;
-      }
-      var body = el('div', undefined, row, 'listItemBody three-line');
-      body.style.overflowWrap = 'anywhere';
-      lines.filter(Boolean).forEach(function (text, i) {
-        el('div', text, body, 'listItemBodyText' + (i ? ' secondary' : '')).style.whiteSpace = 'normal';
-      });
-      return row;
+    function icon(name, parent) {
+      var node = el('span', undefined, parent, 'material-icons ' + name);
+      node.setAttribute('aria-hidden', 'true');
+      return node;
     }
+    // A poster, with an icon that shows while there is no picture.
+    function art(box, kind, image) {
+      box.textContent = '';
+      icon(kind, box);
+      if (!image) return;
+      var img = el('img', undefined, box);
+      img.alt = '';
+      img.onerror = function () { img.remove(); };
+      img.src = image;
+    }
+    function poster(list, kind, image, title, note, click, extra) {
+      var card = el('button', undefined, list, 'rps-poster ' + extra);
+      card.type = 'button';
+      art(el('span', undefined, card, 'rps-art'), kind, image);
+      el('span', title, card, 'rps-poster-title');
+      el('span', note, card, 'rps-muted');
+      card.addEventListener('click', click);
+    }
+    var tabName = 'releasePickerTab';
+    function showTab(name) {
+      Array.prototype.forEach.call(page.querySelectorAll('.rps-tabs button'), function (b) {
+        b.setAttribute('aria-selected', String(b.getAttribute('data-tab') === name));
+      });
+      Array.prototype.forEach.call(page.querySelectorAll('[data-panel]'), function (panel) {
+        panel.hidden = panel.getAttribute('data-panel') !== name;
+      });
+    }
+    Array.prototype.forEach.call(page.querySelectorAll('.rps-tabs button'), function (b) {
+      b.addEventListener('click', function () {
+        sessionStorage.setItem(tabName, b.getAttribute('data-tab'));
+        showTab(b.getAttribute('data-tab'));
+      });
+    });
     function status(text) { $('.rp-status').textContent = text || ''; }
     function api(path, body) {
       var options = { url: ApiClient.getUrl('ReleasePicker/' + path), type: body ? 'POST' : 'GET', dataType: 'json' };
@@ -234,6 +359,8 @@
       ApiClient.getPluginConfiguration(id).then(function (config) {
         if (mine !== loadGeneration) return;
         configuration = config;
+        // A first visit opens the settings; after that, the everyday task.
+        showTab(sessionStorage.getItem(tabName) || (config.RadarrUrl ? 'upload' : 'settings'));
         $('.rp-retention').value = config.RetentionDays === undefined ? 3000 : config.RetentionDays;
         $('.rp-seeders').value = config.MinSeeders === undefined ? 5 : config.MinSeeders;
         $('.rp-usenet').checked = config.PreferUsenet !== false;
@@ -258,7 +385,9 @@
         });
         busy();
       }).catch(function () {
-        if (mine === loadGeneration) $('.rp-save-status').textContent = 'Could not load settings.';
+        if (mine !== loadGeneration) return;
+        showTab('settings');
+        $('.rp-save-status').textContent = 'Could not load settings.';
       });
     });
     services.forEach(function (service) {
@@ -315,11 +444,14 @@
 
     // Upload: pick a library, a title and files; the server names them and receives them in pieces.
     var libraries = [];
+    var libraryId = '';
     var chosen = null;
     var picked = [];
     var planRun = 0;
     var searchRun = 0;
     var upload = null;
+    var videoFile = /\.(mkv|mp4|m4v|avi|mov|ts|m2ts|wmv|webm|mpg|mpeg)$/i;
+    var subtitleFile = /\.(srt|ass|ssa|vtt|sub|idx|sup)$/i;
     function uploadStatus(text) { $('.rp-up-status').textContent = text || ''; }
     function request(path, method, body) {
       var options = { url: ApiClient.getUrl(path), type: method || 'GET', dataType: 'json' };
@@ -332,28 +464,36 @@
           function () { throw new Error(fallback); });
       });
     }
-    function library() { return libraries.filter(function (l) { return l.id === $('.rp-up-library').value; })[0]; }
-    function gigabytes(bytes) { return (bytes / 1e9).toFixed(bytes < 1e8 ? 3 : 1) + ' GB'; }
+    function library() { return libraries.filter(function (l) { return l.id === libraryId; })[0]; }
+    function isSeries() { return library() && library().kind === 'tvshows'; }
+    function size(bytes) {
+      return bytes >= 1e9 ? (bytes / 1e9).toFixed(1) + ' GB' : bytes >= 1e6 ? Math.round(bytes / 1e6) + ' MB' : Math.max(1, Math.round(bytes / 1e3)) + ' KB';
+    }
+    function count(n, word) { return n + ' ' + word + (n === 1 ? '' : 's'); }
+    // Back to choosing a title, keeping the library.
     function resetTitle() {
       searchRun++;
       chosen = null;
       $('.rp-up-results').textContent = '';
-      $('.rp-up-details').hidden = true;
+      $('.rp-up-selected').hidden = true;
+      $('.rp-up-search').hidden = false;
+      $('.rp-up-step2').hidden = true;
+      $('.rp-up-done').hidden = true;
+      $('.rp-up-steps').hidden = false;
+      uploadStatus('');
+      $('.rp-up-space').hidden = false;
       resetFiles();
     }
     function resetFiles() {
       picked = [];
-      planRun++;
-      $('.rp-up-input').value = '';
-      $('.rp-up-files').textContent = '';
-      $('.rp-up-preview').textContent = '';
-      $('.rp-up-go').disabled = true;
-      $('.rp-up-open').hidden = true;
-      $('.rp-up-progress').hidden = true;
+      showFiles();
     }
-    function showLocations() {
+    function showLibrary() {
       var current = library();
       var locations = current ? current.locations : [];
+      Array.prototype.forEach.call($('.rp-up-libraries').children, function (b) {
+        b.setAttribute('aria-checked', String(b.getAttribute('data-id') === libraryId));
+      });
       fill($('.rp-up-location'), locations, 'path', 'path', locations[0] && locations[0].path, 'No folder');
       $('.rp-up-folder').hidden = locations.length < 2;
       showSpace();
@@ -361,86 +501,136 @@
     function showSpace() {
       var current = library();
       var location = current && current.locations.filter(function (l) { return l.path === $('.rp-up-location').value; })[0];
-      if (!location) return uploadStatus('');
-      uploadStatus(!location.writable ? 'Jellyfin cannot write to ' + location.path + '. Check the folder permissions (with Docker, a read-only mount).'
-        : location.free ? gigabytes(location.free) + ' free.' : '');
+      var note = $('.rp-up-space');
+      note.textContent = !libraries.length ? 'Add a films or TV shows library in Jellyfin first.'
+        : !location ? ''
+        : !location.writable ? 'Jellyfin cannot write to ' + location.path + '. Check the folder permissions (with Docker, a read-only mount).'
+        : location.path + (location.free ? ' · ' + size(location.free) + ' free' : '');
+      note.classList.toggle('rps-warning', Boolean(location && !location.writable));
     }
     function loadLibraries() {
       if (upload) return;
       request('ReleasePicker/Upload/Libraries').then(function (found) {
         if (upload) return;
-        var current = $('.rp-up-library').value;
+        var before = libraryId;
         libraries = found;
-        fill($('.rp-up-library'), found, 'id', 'name', current, 'Add a films or TV shows library first');
-        if (current !== $('.rp-up-library').value || !chosen) { resetTitle(); showLocations(); }
-      }).catch(function (e) { uploadStatus(e.message); });
+        if (!library()) libraryId = found[0] ? found[0].id : '';
+        var box = $('.rp-up-libraries');
+        box.textContent = '';
+        found.forEach(function (entry) {
+          var b = button(entry.name, box, function () {
+            if (upload || libraryId === entry.id) return;
+            libraryId = entry.id;
+            resetTitle();
+            showLibrary();
+          });
+          b.setAttribute('role', 'radio');
+          b.setAttribute('data-id', entry.id);
+        });
+        if (before !== libraryId || !chosen) resetTitle();
+        showLibrary();
+      }).catch(function (e) { $('.rp-up-space').textContent = e.message; });
     }
     function findTitle(event) {
       event.preventDefault();
       var current = library();
-      if (!current || upload) return;
+      var term = $('.rp-up-term').value.trim();
+      if (!current || upload || !term) return;
       resetTitle();
       var mine = searchRun;
-      uploadStatus('Searching…');
-      request('Items/RemoteSearch/' + (current.kind === 'tvshows' ? 'Series' : 'Movie'), 'POST', { SearchInfo: { Name: $('.rp-up-term').value.trim() } }).then(function (found) {
+      var results = $('.rp-up-results');
+      var kind = isSeries() ? 'tv' : 'movie';
+      el('div', 'Searching…', results, 'rps-muted');
+      request('Items/RemoteSearch/' + (isSeries() ? 'Series' : 'Movie'), 'POST', { SearchInfo: { Name: term } }).then(function (found) {
         if (mine !== searchRun) return;
-        uploadStatus(found.length ? '' : 'No titles found.');
-        var list = el('div', undefined, $('.rp-up-results'), 'paperList');
-        found.slice(0, 8).forEach(function (result) {
-          var name = result.Name + (result.ProductionYear ? ' (' + result.ProductionYear + ')' : '');
-          var row = item(list, current.kind === 'tvshows' ? 'tv' : 'movie', result.ImageUrl, [name, (result.Overview || '').slice(0, 160)]);
-          button('Select', row, function () { choose(result, name); }, 'rp-up-select');
+        results.textContent = '';
+        if (!found.length) el('div', 'No titles found. Try the original title.', results, 'rps-muted');
+        found.slice(0, 10).forEach(function (result) {
+          poster(results, kind, result.ImageUrl, result.Name, result.ProductionYear || '', function () { pickTitle(result, kind); }, 'rp-up-select');
         });
-      }).catch(function (e) { if (mine === searchRun) uploadStatus(e.message); });
-      function choose(result, name) {
-        if (upload) return;
-        var ids = result.ProviderIds || {};
-        var provider = ['Tmdb', 'Tvdb', 'Imdb'].filter(function (key) { return ids[key]; })[0];
-        chosen = { title: result.Name, year: result.ProductionYear || 0, provider: provider || null, providerId: provider ? ids[provider] : null };
-        $('.rp-up-results').textContent = '';
-        $('.rp-up-chosen').textContent = name;
-        $('.rp-up-details').hidden = false;
-        resetFiles();
-        uploadStatus('');
-      }
+      }).catch(function (e) {
+        if (mine !== searchRun) return;
+        results.textContent = '';
+        el('div', e.message, results, 'rps-muted');
+      });
+    }
+    function pickTitle(result, kind) {
+      if (upload) return;
+      var ids = result.ProviderIds || {};
+      var provider = ['Tmdb', 'Tvdb', 'Imdb'].filter(function (key) { return ids[key]; })[0];
+      chosen = { title: result.Name, year: result.ProductionYear || 0, provider: provider || null, providerId: provider ? ids[provider] : null };
+      $('.rp-up-results').textContent = '';
+      $('.rp-up-search').hidden = true;
+      $('.rp-up-selected').hidden = false;
+      $('.rp-up-space').hidden = true;
+      art($('.rp-up-art'), kind, result.ImageUrl);
+      $('.rp-up-chosen').textContent = result.Name + (result.ProductionYear ? ' (' + result.ProductionYear + ')' : '');
+      $('.rp-up-kind').textContent = (isSeries() ? 'TV show' : 'Film') + ' · ' + library().name;
+      $('.rp-up-hint').textContent = isSeries() ? 'Drop episodes and subtitles here' : 'Drop the film and its subtitles here';
+      $('.rp-up-step2').hidden = false;
+      resetFiles();
     }
     function parseEpisode(name) {
       var m = /s(\d{1,2})[ ._-]*e(\d{1,4})(?:[ ._]*-?e(\d{1,4}))?/i.exec(name)
         || /(?:^|[^a-z0-9])(\d{1,2})x(\d{2,3})(?!\d)/i.exec(name);
       return m ? { season: Number(m[1]), episode: Number(m[2]), end: m[3] ? Number(m[3]) : 0 } : {};
     }
-    function filesChosen() {
-      var series = library().kind === 'tvshows';
-      picked = Array.prototype.map.call($('.rp-up-input').files, function (file) {
-        var parsed = series ? parseEpisode(file.name) : {};
-        return { file: file, season: parsed.season, episode: parsed.episode, end: parsed.end || 0 };
+    // Files are added to the list, so the video and its subtitles can come from different folders.
+    function addFiles(list) {
+      if (upload || !chosen) return;
+      var skipped = [];
+      Array.prototype.forEach.call(list, function (file) {
+        if (!videoFile.test(file.name) && !subtitleFile.test(file.name)) { skipped.push(file.name); return; }
+        if (picked.some(function (e) { return e.file.name === file.name && e.file.size === file.size; })) return;
+        // A film has one video: a new one takes the old one's place.
+        if (!isSeries() && videoFile.test(file.name)) picked = picked.filter(function (e) { return !videoFile.test(e.file.name); });
+        var parsed = isSeries() ? parseEpisode(file.name) : {};
+        picked.push({ file: file, season: parsed.season, episode: parsed.episode, end: parsed.end || 0 });
       });
+      showFiles();
+      if (skipped.length) uploadStatus('Left out, not a video or subtitle: ' + skipped.join(', '));
+    }
+    function showFiles() {
       var list = $('.rp-up-files');
       list.textContent = '';
-      $('.rp-up-open').hidden = true;
-      $('.rp-up-progress').hidden = true;
+      list.hidden = !picked.length;
+      $('.rps-drop').classList.toggle('rps-compact', picked.length > 0);
+      $('.rp-up-input').value = '';
       picked.forEach(function (entry) {
-        var row = el('div', undefined, list, 'rp-up-file');
-        el('div', entry.file.name + ' · ' + gigabytes(entry.file.size), row, 'rp-up-name');
-        if (!series) return;
-        [['Season', 'season'], ['Episode', 'episode']].forEach(function (field) {
-          var label = el('label', field[0], row);
-          var input = el('input', undefined, label, 'rp-up-' + field[1]);
-          input.type = 'number';
-          input.min = '0';
-          if (entry[field[1]] !== undefined) input.value = entry[field[1]];
-          input.addEventListener('input', function () {
-            entry[field[1]] = input.value === '' ? undefined : Number(input.value);
-            entry.end = 0;
-            preview();
+        var row = el('div', undefined, list, 'rps-file');
+        var name = el('div', undefined, row, 'rps-grow');
+        el('div', entry.file.name, name);
+        el('div', size(entry.file.size), name, 'rps-muted');
+        if (isSeries()) {
+          [['Season', 'season'], ['Episode', 'episode']].forEach(function (field) {
+            var label = el('label', field[0], row);
+            var input = el('input', undefined, label, 'emby-input rp-up-' + field[1]);
+            input.type = 'number';
+            input.min = '0';
+            if (entry[field[1]] !== undefined) input.value = entry[field[1]];
+            input.addEventListener('input', function () {
+              entry[field[1]] = input.value === '' ? undefined : Number(input.value);
+              entry.end = 0;
+              preview();
+            });
           });
+        }
+        var remove = el('button', undefined, row, 'paper-icon-button-light emby-button rps-remove');
+        remove.type = 'button';
+        remove.setAttribute('aria-label', 'Remove ' + entry.file.name);
+        remove.title = 'Remove';
+        icon('close', remove);
+        remove.addEventListener('click', function () {
+          if (upload) return;
+          picked.splice(picked.indexOf(entry), 1);
+          showFiles();
         });
       });
       preview();
     }
     function uploadBody() {
       return {
-        LibraryId: $('.rp-up-library').value, Location: $('.rp-up-location').value,
+        LibraryId: libraryId, Location: $('.rp-up-location').value,
         Title: chosen.title, Year: chosen.year, Provider: chosen.provider, ProviderId: chosen.providerId,
         Files: picked.map(function (entry) {
           return { Name: entry.file.name, Size: entry.file.size, Modified: entry.file.lastModified,
@@ -448,30 +638,72 @@
         })
       };
     }
+    // The folders and names that will exist, as a tree under the library folder.
     function showPlan(plan) {
       var box = $('.rp-up-preview');
       box.textContent = '';
-      plan.warnings.forEach(function (text) { el('div', text, box, 'rp-up-warning'); });
-      el('div', 'Will be saved as:', box);
-      plan.files.forEach(function (file) { el('code', file.path, box); });
+      box.hidden = false;
+      plan.warnings.forEach(function (text) {
+        var line = el('div', undefined, box, 'rps-warning');
+        icon('warning', line);
+        el('span', text, line);
+      });
+      var tree = el('div', undefined, box, 'rps-tree');
+      var root = $('.rp-up-location').value.replace(/[\/\\]+$/, '');
+      var shown = {};
+      function node(depth, symbol, text) {
+        var line = el('div', undefined, tree, 'rps-node');
+        line.style.paddingLeft = (depth * 24) + 'px';
+        icon(symbol, line);
+        el('span', text, line);
+      }
+      node(0, 'video_library', library().name);
+      plan.files.forEach(function (file) {
+        var parts = file.path.slice(root.length + 1).split(/[\/\\]/);
+        parts.forEach(function (part, i) {
+          var key = parts.slice(0, i + 1).join('/');
+          if (shown[key]) return;
+          shown[key] = true;
+          node(i + 1, i < parts.length - 1 ? 'folder' : subtitleFile.test(part) ? 'subtitles' : 'movie', part);
+        });
+      });
     }
     function preview() {
       var mine = ++planRun;
-      $('.rp-up-go').disabled = true;
-      $('.rp-up-preview').textContent = '';
+      var go = $('.rp-up-go');
+      var total = picked.reduce(function (sum, e) { return sum + e.file.size; }, 0);
+      go.disabled = true;
+      go.querySelector('span').textContent = picked.length ? 'Upload ' + count(picked.length, 'file') + ' · ' + size(total) : 'Upload';
+      $('.rp-up-preview').hidden = true;
+      $('.rp-up-step3').hidden = !picked.length;
       uploadStatus('');
       if (!chosen || !picked.length) return;
       request('ReleasePicker/Upload/Plan', 'POST', uploadBody()).then(function (plan) {
         if (mine !== planRun || upload) return;
         showPlan(plan);
-        $('.rp-up-go').disabled = false;
+        go.disabled = false;
       }).catch(function (e) { if (mine === planRun) uploadStatus(e.message); });
     }
     function lock(locked) {
-      ['.rp-up-library', '.rp-up-location', '.rp-up-term', '.rp-up-find', '.rp-up-input'].forEach(function (s) { $(s).disabled = locked; });
-      Array.prototype.forEach.call(page.querySelectorAll('.rp-up-file input, .rp-up-results button'), function (node) { node.disabled = locked; });
-      $('.rp-up-go').disabled = locked;
+      var controls = '.rp-up-libraries button, .rp-up-location, .rp-up-change, .rp-up-browse, .rp-up-files input, .rp-up-files button';
+      Array.prototype.forEach.call(page.querySelectorAll(controls), function (node) { node.disabled = locked; });
+      $('.rp-up-go').hidden = locked;
       $('.rp-up-cancel').hidden = !locked;
+      $('.rp-up-running').hidden = !locked;
+      // While uploading, only the progress and Cancel can be acted on.
+      Array.prototype.forEach.call(page.querySelectorAll('.rps-drop, .rp-up-change, .rps-remove'), function (node) { node.hidden = locked; });
+      if (locked) $('.rp-up-cancel').scrollIntoView({ block: 'nearest' });
+    }
+    function showProgress(fraction, text) {
+      var percent = Math.floor(100 * fraction);
+      $('.rp-up-percent').textContent = percent + '%';
+      $('.rp-up-rate').textContent = text || '';
+      $('.rps-bar').setAttribute('aria-valuenow', percent);
+      $('.rps-bar > div').style.width = percent + '%';
+    }
+    function duration(seconds) {
+      return seconds >= 3600 ? Math.floor(seconds / 3600) + ' h ' + Math.round(seconds % 3600 / 60) + ' min'
+        : seconds >= 60 ? Math.round(seconds / 60) + ' min' : Math.max(1, Math.round(seconds)) + ' s';
     }
     function warnLeaving(event) { event.preventDefault(); event.returnValue = ''; }
     // XMLHttpRequest, unlike fetch, reports how much of a piece has been sent.
@@ -502,13 +734,17 @@
       var files = picked.map(function (entry) { return entry.file; });
       var total = files.reduce(function (sum, file) { return sum + file.size; }, 0);
       var body = uploadBody();
-      var bar = $('.rp-up-progress');
       lock(true);
       planRun++;
-      bar.hidden = false;
-      bar.value = 0;
-      uploadStatus('Starting…');
+      showProgress(0, 'Starting…');
+      uploadStatus('');
       window.addEventListener('beforeunload', warnLeaving);
+      function finished() {
+        upload = null;
+        window.removeEventListener('beforeunload', warnLeaving);
+        lock(false);
+      }
+      job.stop = finished;
 
       request('ReleasePicker/Upload/Start', 'POST', body).then(function (session) {
         job.id = session.id;
@@ -520,13 +756,13 @@
         showPlan(session);
         var received = session.files.map(function (file) { return file.received; });
         var began = Date.now();
-        var already = received.reduce(function (a, b) { return a + b; }, 0);
+        function sum() { return received.reduce(function (a, b) { return a + b; }, 0); }
+        var already = sum();
         function show(extra) {
-          var done = received.reduce(function (a, b) { return a + b; }, 0) + (extra || 0);
+          var done = sum() + (extra || 0);
           var speed = (done - already) / Math.max(1, (Date.now() - began) / 1000);
-          bar.value = done / total;
-          uploadStatus('Uploading ' + Math.floor(100 * done / total) + '% · ' + gigabytes(done) + ' of ' + gigabytes(total)
-            + (speed > 0 ? ' · ' + (speed / 1e6).toFixed(1) + ' MB/s' : ''));
+          showProgress(done / total, size(done) + ' of ' + size(total)
+            + (speed > 0 ? ' · ' + (speed / 1e6).toFixed(1) + ' MB/s · ' + duration((total - done) / speed) + ' left' : ''));
         }
         function send(index, failures) {
           if (job.cancelled) throw new Error('Cancelled.');
@@ -535,6 +771,7 @@
           if (offset >= files[index].size) return send(index + 1, 0);
           return sendPiece(job, index, offset, files[index].slice(offset, offset + session.pieceSize), show).then(function (now) {
             received[index] = now;
+            uploadStatus('');
             show();
             return send(index, 0);
           }, function (e) {
@@ -549,24 +786,18 @@
           .then(function () { return request('ReleasePicker/Upload/' + job.id + '/Finish', 'POST'); });
       }).then(function () {
         finished();
-        picked = [];
-        $('.rp-up-input').value = '';
-        $('.rp-up-files').textContent = '';
-        $('.rp-up-go').disabled = true;
-        bar.value = 1;
-        uploadStatus('Uploaded. Jellyfin is adding it to the library…');
-        waitForItem(job.id, planRun, 0);
+        $('.rp-up-steps').hidden = true;
+        $('.rp-up-done').hidden = false;
+        $('.rp-up-open').hidden = true;
+        $('.rp-up-done-title').textContent = chosen.title + ' is uploaded';
+        $('.rp-up-done-status').textContent = 'Jellyfin is adding it to ' + library().name + '. This takes about a minute.';
+        resetFiles();
+        waitForItem(job.id, searchRun, 0);
       }).catch(function (e) {
         if (job.cancelled) return;
         finished();
         uploadStatus(e.message + ' Press Upload to resume.');
       });
-      function finished() {
-        upload = null;
-        window.removeEventListener('beforeunload', warnLeaving);
-        lock(false);
-      }
-      job.stop = finished;
     }
     function cancelUpload() {
       var job = upload;
@@ -574,30 +805,46 @@
       job.cancelled = true;
       if (job.xhr) job.xhr.abort();
       job.stop();
-      $('.rp-up-progress').hidden = true;
-      uploadStatus('Cancelled.');
+      uploadStatus('Upload cancelled. Nothing was added to the library.');
       if (job.id) request('ReleasePicker/Upload/' + job.id, 'DELETE').catch(function (e) { uploadStatus(e.message); });
     }
     // Jellyfin scans a changed folder about a minute after it is told.
     function waitForItem(sessionId, run, tries) {
+      function later() { $('.rp-up-done-status').textContent = 'It will appear after the next library scan.'; }
       setTimeout(function () {
-        if (run !== planRun) return;
+        if (run !== searchRun) return;
         request('ReleasePicker/Upload/' + sessionId + '/Item').then(function (result) {
-          if (run !== planRun) return;
+          if (run !== searchRun) return;
           if (result.itemId) {
             var link = $('.rp-up-open');
             link.href = '#/details?id=' + result.itemId + '&serverId=' + ApiClient.serverId();
             link.hidden = false;
-            uploadStatus('Uploaded and added to the library.');
+            $('.rp-up-done-status').textContent = 'Added to ' + library().name + '.';
           } else if (tries < 36) waitForItem(sessionId, run, tries + 1);
-          else uploadStatus('Uploaded. It will appear after the next library scan.');
-        }).catch(function () { uploadStatus('Uploaded. It will appear after the next library scan.'); });
+          else later();
+        }).catch(later);
       }, 5000);
     }
-    $('.rp-up-library').addEventListener('change', function () { resetTitle(); showLocations(); });
     $('.rp-up-location').addEventListener('change', function () { showSpace(); preview(); });
     $('.rp-up-search').addEventListener('submit', findTitle);
-    $('.rp-up-input').addEventListener('change', filesChosen);
+    $('.rp-up-change').addEventListener('click', function () { if (!upload) { resetTitle(); $('.rp-up-term').focus(); } });
+    $('.rp-up-again').addEventListener('click', function () { $('.rp-up-term').value = ''; resetTitle(); showLibrary(); loadLibraries(); });
+    $('.rp-up-browse').addEventListener('click', function () { $('.rp-up-input').click(); });
+    $('.rp-up-input').addEventListener('change', function () { addFiles($('.rp-up-input').files); });
+    var drop = $('.rps-drop');
+    ['dragenter', 'dragover'].forEach(function (name) {
+      drop.addEventListener(name, function (event) { event.preventDefault(); if (!upload) drop.classList.add('rps-over'); });
+    });
+    drop.addEventListener('dragleave', function (event) { if (!drop.contains(event.relatedTarget)) drop.classList.remove('rps-over'); });
+    drop.addEventListener('drop', function (event) {
+      event.preventDefault();
+      drop.classList.remove('rps-over');
+      addFiles(event.dataTransfer.files);
+    });
+    // A file dropped beside the box must not replace the page with the file.
+    ['dragover', 'drop'].forEach(function (name) {
+      page.addEventListener(name, function (event) { event.preventDefault(); });
+    });
     $('.rp-up-go').addEventListener('click', startUpload);
     $('.rp-up-cancel').addEventListener('click', cancelUpload);
     page.addEventListener('pageshow', loadLibraries);
@@ -610,14 +857,10 @@
       api('Search?term=' + encodeURIComponent($('.rp-term').value)).then(function (movies) {
         if (mine !== generation) return;
         status(movies.length ? '' : 'No movies found.');
-        var list = el('div', undefined, $('.rp-results'), 'paperList');
         movies.slice(0, 20).forEach(function (movie) {
-          var row = item(list, 'movie', movie.remotePoster, [
-            movie.title + ' (' + movie.year + ')',
-            movie.hasFile ? 'Already downloaded' : '',
-            (movie.overview || '').slice(0, 160)
-          ]);
-          button('Choose release', row, function () { choose(movie); }, 'rp-choose');
+          poster($('.rp-results'), 'movie', movie.remotePoster, movie.title,
+            [movie.year, movie.hasFile ? 'Already downloaded' : ''].filter(Boolean).join(' · '),
+            function () { choose(movie); }, 'rp-choose');
         });
       }).catch(function (e) { if (mine === generation) status(e.message); });
     });
