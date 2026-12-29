@@ -4,6 +4,11 @@ on:
     branches: [main]
     tags: ['v*']
   workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish the release
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -41,7 +46,8 @@ jobs:
         run: docker logs jellyfin 2>&1 | tail -100
 
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
+    # A pushed tag, or "Run workflow" on main with "Publish the release" ticked (which creates the tag).
+    if: startsWith(github.ref, 'refs/tags/v') || (inputs.publish && github.ref == 'refs/heads/main')
     needs: build
     runs-on: ubuntu-latest
     permissions:
@@ -54,19 +60,20 @@ jobs:
       - name: Publish release with plugin repository manifest
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || 'v1.26.0' }}
         run: |
           zip -j ReleasePicker_1.26.0.0.zip plugin/Jellyfin.Plugin.ReleasePicker.dll plugin/meta.json
           sum=$(md5sum ReleasePicker_1.26.0.0.zip | cut -d' ' -f1)
           jq -n --arg sum "$sum" --arg now "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-            --arg url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME/ReleasePicker_1.26.0.0.zip" \
+            --arg url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$TAG/ReleasePicker_1.26.0.0.zip" \
             '[{guid: "7b0f5c1e-3a52-4d8e-9c6a-2f4b8e1d9a37", name: "Release Picker",
                overview: "Choose which release Radarr downloads",
                description: "Search a movie, add it to Radarr, choose the release and download it. Admins only.",
                owner: "hillel-k", category: "General",
                versions: [{version: "1.26.0.0", changelog: "Upload films and TV episodes into a Jellyfin library from the settings page", targetAbi: "12.0.0.0",
                            sourceUrl: $url, checksum: $sum, timestamp: $now}]}]' > manifest.json
-          gh release create "$GITHUB_REF_NAME" ReleasePicker_1.26.0.0.zip manifest.json \
-            --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --notes "For Jellyfin 12. Adds an Upload section to the settings page: pick a library and a title, and send video files with clean names."
+          gh release create "$TAG" --target "$GITHUB_SHA" ReleasePicker_1.26.0.0.zip manifest.json \
+            --repo "$GITHUB_REPOSITORY" --title "$TAG" --notes "For Jellyfin 12. Adds an Upload section to the settings page: pick a library and a title, and send video files with clean names."
 
   verify-install:
     needs: release
