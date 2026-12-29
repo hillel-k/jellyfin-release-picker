@@ -8,6 +8,14 @@
     #releasePickerPage .rp-settings-connect, #releasePickerPage .rp-settings-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 0 0 16px; }
     #releasePickerPage .rp-settings-connect .emby-button, #releasePickerPage .rp-settings-actions .emby-button { margin: 0; }
     #releasePickerPage .rp-settings-search { margin-top: 24px; }
+    #releasePickerPage .rp-upload [hidden] { display: none !important; }
+    #releasePickerPage .rp-up-file { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; padding: 8px 0; border-bottom: 1px solid rgba(128, 128, 128, .2); }
+    #releasePickerPage .rp-up-name { flex: 1 1 240px; min-width: 0; overflow-wrap: anywhere; }
+    #releasePickerPage .rp-up-file input { width: 5em; margin-left: .5em; font: inherit; color: inherit; background: rgba(128, 128, 128, .15); border: 1px solid rgba(128, 128, 128, .5); border-radius: .2em; padding: .3em; }
+    #releasePickerPage .rp-up-preview { margin: 8px 0 16px; overflow-wrap: anywhere; }
+    #releasePickerPage .rp-up-preview code { display: block; white-space: normal; }
+    #releasePickerPage .rp-up-warning { color: #e5a00d; }
+    #releasePickerPage .rp-up-progress { display: block; width: 100%; margin: 8px 0; }
   </style>
   <div data-role="content"><div class="content-primary rp-settings-layout">
     <div class="rp-settings-heading">
@@ -64,6 +72,31 @@
       <div class="fieldDescription rp-save-status" role="status"></div>
     </div>
     </form>
+    <section class="verticalSection rp-settings-section rp-upload" aria-labelledby="UploadHeading">
+      <div class="rp-settings-heading"><h3 id="UploadHeading" class="sectionTitle">Upload</h3><span class="fieldDescription">Add your own video files to a library</span></div>
+      <div class="rp-settings-grid">
+        <div class="selectContainer"><label class="selectLabel" for="UploadLibrary">Library</label><select is="emby-select" id="UploadLibrary" class="rp-up-library emby-select-withcolor"></select></div>
+        <div class="selectContainer rp-up-folder" hidden><label class="selectLabel" for="UploadLocation">Folder</label><select is="emby-select" id="UploadLocation" class="rp-up-location emby-select-withcolor"></select></div>
+      </div>
+      <form class="rp-up-search">
+        <div class="inputContainer"><label class="inputLabel inputLabelUnfocused" for="UploadTerm">Title to upload</label><input is="emby-input" id="UploadTerm" class="rp-up-term" type="search" required></div>
+        <button is="emby-button" type="submit" class="raised rp-up-find"><span>Find title</span></button>
+      </form>
+      <div class="rp-up-results"></div>
+      <div class="rp-up-details" hidden>
+        <h4 class="rp-up-chosen"></h4>
+        <div class="inputContainer"><label class="inputLabel inputLabelUnfocused" for="UploadFiles">Video and subtitle files</label><input is="emby-input" id="UploadFiles" class="rp-up-input" type="file" multiple accept=".mkv,.mp4,.m4v,.avi,.mov,.ts,.m2ts,.wmv,.webm,.mpg,.mpeg,.srt,.ass,.ssa,.vtt,.sub,.idx,.sup"></div>
+        <div class="rp-up-files"></div>
+        <div class="rp-up-preview fieldDescription"></div>
+        <div class="rp-settings-actions">
+          <button is="emby-button" type="button" class="raised button-submit rp-up-go" disabled><span>Upload</span></button>
+          <button is="emby-button" type="button" class="raised rp-up-cancel" hidden><span>Cancel upload</span></button>
+          <a is="emby-linkbutton" class="raised emby-button rp-up-open" hidden><span>Open in Jellyfin</span></a>
+        </div>
+        <progress class="rp-up-progress" max="1" value="0" hidden></progress>
+      </div>
+      <div class="fieldDescription rp-up-status" role="status"></div>
+    </section>
     <section class="verticalSection rp-settings-section rp-settings-search" aria-labelledby="SearchHeading">
       <div class="rp-settings-heading"><h3 id="SearchHeading" class="sectionTitle">Find a movie</h3></div>
       <form class="rp-search">
@@ -279,6 +312,295 @@
       });
     });
     busy();
+
+    // Upload: pick a library, a title and files; the server names them and receives them in pieces.
+    var libraries = [];
+    var chosen = null;
+    var picked = [];
+    var planRun = 0;
+    var searchRun = 0;
+    var upload = null;
+    function uploadStatus(text) { $('.rp-up-status').textContent = text || ''; }
+    function request(path, method, body) {
+      var options = { url: ApiClient.getUrl(path), type: method || 'GET', dataType: 'json' };
+      if (body) { options.data = JSON.stringify(body); options.contentType = 'application/json'; }
+      return ApiClient.ajax(options).catch(function (response) {
+        var fallback = 'Request failed.';
+        if (!response || !response.json) throw new Error(fallback);
+        return response.json().then(
+          function (data) { throw new Error(data.error || fallback); },
+          function () { throw new Error(fallback); });
+      });
+    }
+    function library() { return libraries.filter(function (l) { return l.id === $('.rp-up-library').value; })[0]; }
+    function gigabytes(bytes) { return (bytes / 1e9).toFixed(bytes < 1e8 ? 3 : 1) + ' GB'; }
+    function resetTitle() {
+      searchRun++;
+      chosen = null;
+      $('.rp-up-results').textContent = '';
+      $('.rp-up-details').hidden = true;
+      resetFiles();
+    }
+    function resetFiles() {
+      picked = [];
+      planRun++;
+      $('.rp-up-input').value = '';
+      $('.rp-up-files').textContent = '';
+      $('.rp-up-preview').textContent = '';
+      $('.rp-up-go').disabled = true;
+      $('.rp-up-open').hidden = true;
+      $('.rp-up-progress').hidden = true;
+    }
+    function showLocations() {
+      var current = library();
+      var locations = current ? current.locations : [];
+      fill($('.rp-up-location'), locations, 'path', 'path', locations[0] && locations[0].path, 'No folder');
+      $('.rp-up-folder').hidden = locations.length < 2;
+      showSpace();
+    }
+    function showSpace() {
+      var current = library();
+      var location = current && current.locations.filter(function (l) { return l.path === $('.rp-up-location').value; })[0];
+      if (!location) return uploadStatus('');
+      uploadStatus(!location.writable ? 'Jellyfin cannot write to ' + location.path + '. Check the folder permissions (with Docker, a read-only mount).'
+        : location.free ? gigabytes(location.free) + ' free.' : '');
+    }
+    function loadLibraries() {
+      if (upload) return;
+      request('ReleasePicker/Upload/Libraries').then(function (found) {
+        if (upload) return;
+        var current = $('.rp-up-library').value;
+        libraries = found;
+        fill($('.rp-up-library'), found, 'id', 'name', current, 'Add a films or TV shows library first');
+        if (current !== $('.rp-up-library').value || !chosen) { resetTitle(); showLocations(); }
+      }).catch(function (e) { uploadStatus(e.message); });
+    }
+    function findTitle(event) {
+      event.preventDefault();
+      var current = library();
+      if (!current || upload) return;
+      resetTitle();
+      var mine = searchRun;
+      uploadStatus('Searching…');
+      request('Items/RemoteSearch/' + (current.kind === 'tvshows' ? 'Series' : 'Movie'), 'POST', { SearchInfo: { Name: $('.rp-up-term').value.trim() } }).then(function (found) {
+        if (mine !== searchRun) return;
+        uploadStatus(found.length ? '' : 'No titles found.');
+        var list = el('div', undefined, $('.rp-up-results'), 'paperList');
+        found.slice(0, 8).forEach(function (result) {
+          var name = result.Name + (result.ProductionYear ? ' (' + result.ProductionYear + ')' : '');
+          var row = item(list, current.kind === 'tvshows' ? 'tv' : 'movie', result.ImageUrl, [name, (result.Overview || '').slice(0, 160)]);
+          button('Select', row, function () { choose(result, name); }, 'rp-up-select');
+        });
+      }).catch(function (e) { if (mine === searchRun) uploadStatus(e.message); });
+      function choose(result, name) {
+        if (upload) return;
+        var ids = result.ProviderIds || {};
+        var provider = ['Tmdb', 'Tvdb', 'Imdb'].filter(function (key) { return ids[key]; })[0];
+        chosen = { title: result.Name, year: result.ProductionYear || 0, provider: provider || null, providerId: provider ? ids[provider] : null };
+        $('.rp-up-results').textContent = '';
+        $('.rp-up-chosen').textContent = name;
+        $('.rp-up-details').hidden = false;
+        resetFiles();
+        uploadStatus('');
+      }
+    }
+    function parseEpisode(name) {
+      var m = /s(\d{1,2})[ ._-]*e(\d{1,4})(?:[ ._]*-?e(\d{1,4}))?/i.exec(name)
+        || /(?:^|[^a-z0-9])(\d{1,2})x(\d{2,3})(?!\d)/i.exec(name);
+      return m ? { season: Number(m[1]), episode: Number(m[2]), end: m[3] ? Number(m[3]) : 0 } : {};
+    }
+    function filesChosen() {
+      var series = library().kind === 'tvshows';
+      picked = Array.prototype.map.call($('.rp-up-input').files, function (file) {
+        var parsed = series ? parseEpisode(file.name) : {};
+        return { file: file, season: parsed.season, episode: parsed.episode, end: parsed.end || 0 };
+      });
+      var list = $('.rp-up-files');
+      list.textContent = '';
+      $('.rp-up-open').hidden = true;
+      $('.rp-up-progress').hidden = true;
+      picked.forEach(function (entry) {
+        var row = el('div', undefined, list, 'rp-up-file');
+        el('div', entry.file.name + ' · ' + gigabytes(entry.file.size), row, 'rp-up-name');
+        if (!series) return;
+        [['Season', 'season'], ['Episode', 'episode']].forEach(function (field) {
+          var label = el('label', field[0], row);
+          var input = el('input', undefined, label, 'rp-up-' + field[1]);
+          input.type = 'number';
+          input.min = '0';
+          if (entry[field[1]] !== undefined) input.value = entry[field[1]];
+          input.addEventListener('input', function () {
+            entry[field[1]] = input.value === '' ? undefined : Number(input.value);
+            entry.end = 0;
+            preview();
+          });
+        });
+      });
+      preview();
+    }
+    function uploadBody() {
+      return {
+        LibraryId: $('.rp-up-library').value, Location: $('.rp-up-location').value,
+        Title: chosen.title, Year: chosen.year, Provider: chosen.provider, ProviderId: chosen.providerId,
+        Files: picked.map(function (entry) {
+          return { Name: entry.file.name, Size: entry.file.size, Modified: entry.file.lastModified,
+            Season: entry.season === undefined ? null : entry.season, Episode: entry.episode || 0, EpisodeEnd: entry.end };
+        })
+      };
+    }
+    function showPlan(plan) {
+      var box = $('.rp-up-preview');
+      box.textContent = '';
+      plan.warnings.forEach(function (text) { el('div', text, box, 'rp-up-warning'); });
+      el('div', 'Will be saved as:', box);
+      plan.files.forEach(function (file) { el('code', file.path, box); });
+    }
+    function preview() {
+      var mine = ++planRun;
+      $('.rp-up-go').disabled = true;
+      $('.rp-up-preview').textContent = '';
+      uploadStatus('');
+      if (!chosen || !picked.length) return;
+      request('ReleasePicker/Upload/Plan', 'POST', uploadBody()).then(function (plan) {
+        if (mine !== planRun || upload) return;
+        showPlan(plan);
+        $('.rp-up-go').disabled = false;
+      }).catch(function (e) { if (mine === planRun) uploadStatus(e.message); });
+    }
+    function lock(locked) {
+      ['.rp-up-library', '.rp-up-location', '.rp-up-term', '.rp-up-find', '.rp-up-input'].forEach(function (s) { $(s).disabled = locked; });
+      Array.prototype.forEach.call(page.querySelectorAll('.rp-up-file input, .rp-up-results button'), function (node) { node.disabled = locked; });
+      $('.rp-up-go').disabled = locked;
+      $('.rp-up-cancel').hidden = !locked;
+    }
+    function warnLeaving(event) { event.preventDefault(); event.returnValue = ''; }
+    // XMLHttpRequest, unlike fetch, reports how much of a piece has been sent.
+    function sendPiece(job, index, offset, blob, progress) {
+      return new Promise(function (resolve, reject) {
+        var xhr = job.xhr = new XMLHttpRequest();
+        xhr.open('PUT', ApiClient.getUrl('ReleasePicker/Upload/' + job.id + '/' + index, { offset: offset }));
+        xhr.setRequestHeader('Authorization', 'MediaBrowser Token="' + ApiClient.accessToken() + '"');
+        xhr.setRequestHeader('Content-Type', 'application/octet-stream');
+        xhr.upload.onprogress = function (event) { progress(event.loaded); };
+        xhr.onload = function () {
+          var data = {};
+          try { data = JSON.parse(xhr.responseText); } catch (e) { /* a proxy's own error page */ }
+          if (xhr.status === 200) resolve(data.received);
+          else {
+            var error = new Error(data.error || 'The server answered ' + xhr.status + '.');
+            error.final = xhr.status >= 400 && xhr.status < 500 && xhr.status !== 408 && xhr.status !== 429;
+            reject(error);
+          }
+        };
+        xhr.onerror = xhr.onabort = function () { reject(new Error('The connection was lost.')); };
+        xhr.send(blob);
+      });
+    }
+    function startUpload() {
+      if (upload || !chosen || !picked.length) return;
+      var job = upload = { cancelled: false };
+      var files = picked.map(function (entry) { return entry.file; });
+      var total = files.reduce(function (sum, file) { return sum + file.size; }, 0);
+      var body = uploadBody();
+      var bar = $('.rp-up-progress');
+      lock(true);
+      planRun++;
+      bar.hidden = false;
+      bar.value = 0;
+      uploadStatus('Starting…');
+      window.addEventListener('beforeunload', warnLeaving);
+
+      request('ReleasePicker/Upload/Start', 'POST', body).then(function (session) {
+        job.id = session.id;
+        // Cancelled while the server was still opening the upload.
+        if (job.cancelled) {
+          request('ReleasePicker/Upload/' + job.id, 'DELETE').catch(function () {});
+          throw new Error('Cancelled.');
+        }
+        showPlan(session);
+        var received = session.files.map(function (file) { return file.received; });
+        var began = Date.now();
+        var already = received.reduce(function (a, b) { return a + b; }, 0);
+        function show(extra) {
+          var done = received.reduce(function (a, b) { return a + b; }, 0) + (extra || 0);
+          var speed = (done - already) / Math.max(1, (Date.now() - began) / 1000);
+          bar.value = done / total;
+          uploadStatus('Uploading ' + Math.floor(100 * done / total) + '% · ' + gigabytes(done) + ' of ' + gigabytes(total)
+            + (speed > 0 ? ' · ' + (speed / 1e6).toFixed(1) + ' MB/s' : ''));
+        }
+        function send(index, failures) {
+          if (job.cancelled) throw new Error('Cancelled.');
+          if (index === files.length) return undefined;
+          var offset = received[index];
+          if (offset >= files[index].size) return send(index + 1, 0);
+          return sendPiece(job, index, offset, files[index].slice(offset, offset + session.pieceSize), show).then(function (now) {
+            received[index] = now;
+            show();
+            return send(index, 0);
+          }, function (e) {
+            if (job.cancelled || e.final || failures >= 4) throw e;
+            uploadStatus(e.message + ' Retrying…');
+            return new Promise(function (resolve) { setTimeout(resolve, 1000 * Math.pow(2, failures)); })
+              .then(function () { return send(index, failures + 1); });
+          });
+        }
+        show();
+        return Promise.resolve().then(function () { return send(0, 0); })
+          .then(function () { return request('ReleasePicker/Upload/' + job.id + '/Finish', 'POST'); });
+      }).then(function () {
+        finished();
+        picked = [];
+        $('.rp-up-input').value = '';
+        $('.rp-up-files').textContent = '';
+        $('.rp-up-go').disabled = true;
+        bar.value = 1;
+        uploadStatus('Uploaded. Jellyfin is adding it to the library…');
+        waitForItem(job.id, planRun, 0);
+      }).catch(function (e) {
+        if (job.cancelled) return;
+        finished();
+        uploadStatus(e.message + ' Press Upload to resume.');
+      });
+      function finished() {
+        upload = null;
+        window.removeEventListener('beforeunload', warnLeaving);
+        lock(false);
+      }
+      job.stop = finished;
+    }
+    function cancelUpload() {
+      var job = upload;
+      if (!job) return;
+      job.cancelled = true;
+      if (job.xhr) job.xhr.abort();
+      job.stop();
+      $('.rp-up-progress').hidden = true;
+      uploadStatus('Cancelled.');
+      if (job.id) request('ReleasePicker/Upload/' + job.id, 'DELETE').catch(function (e) { uploadStatus(e.message); });
+    }
+    // Jellyfin scans a changed folder about a minute after it is told.
+    function waitForItem(sessionId, run, tries) {
+      setTimeout(function () {
+        if (run !== planRun) return;
+        request('ReleasePicker/Upload/' + sessionId + '/Item').then(function (result) {
+          if (run !== planRun) return;
+          if (result.itemId) {
+            var link = $('.rp-up-open');
+            link.href = '#/details?id=' + result.itemId + '&serverId=' + ApiClient.serverId();
+            link.hidden = false;
+            uploadStatus('Uploaded and added to the library.');
+          } else if (tries < 36) waitForItem(sessionId, run, tries + 1);
+          else uploadStatus('Uploaded. It will appear after the next library scan.');
+        }).catch(function () { uploadStatus('Uploaded. It will appear after the next library scan.'); });
+      }, 5000);
+    }
+    $('.rp-up-library').addEventListener('change', function () { resetTitle(); showLocations(); });
+    $('.rp-up-location').addEventListener('change', function () { showSpace(); preview(); });
+    $('.rp-up-search').addEventListener('submit', findTitle);
+    $('.rp-up-input').addEventListener('change', filesChosen);
+    $('.rp-up-go').addEventListener('click', startUpload);
+    $('.rp-up-cancel').addEventListener('click', cancelUpload);
+    page.addEventListener('pageshow', loadLibraries);
 
     $('.rp-search').addEventListener('submit', function (event) {
       event.preventDefault();

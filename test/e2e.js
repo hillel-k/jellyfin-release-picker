@@ -26,7 +26,7 @@ async function ok(method, path, body) {
 // The release picker on Jellyfin's own search page, reached by typing like a user.
 async function searchPage(page) {
   const html = await (await fetch(base + '/web/')).text();
-  assert(/ReleasePicker\/search\.js\?v=1\.25\.3\.0/.test(html), 'versioned script must be injected into index.html');
+  assert(/ReleasePicker\/search\.js\?v=1\.26\.0\.0/.test(html), 'versioned script must be injected into index.html');
   const script = await fetch(base + '/ReleasePicker/search.js');
   assert.strictEqual(script.headers.get('cache-control'), 'no-cache');
   await page.evaluate(() => { location.hash = '#/search'; });
@@ -142,6 +142,73 @@ async function requestsPage(page) {
   await ok('POST', '/ReleasePicker/Cancel', { QueueId: 11, Blocklist: true });
   await ok('POST', '/ReleasePicker/Dismiss', { MovieId: 1 });
   await page.setViewportSize({ width: 1280, height: 900 });
+}
+
+// Uploads into real libraries of the throwaway Jellyfin. Only the online title search is faked.
+async function upload(page, ui) {
+  await ok('POST', '/Library/VirtualFolders?name=Films&collectionType=movies&paths=%2Ftmp%2Frp-films&refreshLibrary=false', {});
+  await ok('POST', '/Library/VirtualFolders?name=Shows&collectionType=tvshows&paths=%2Ftmp%2Frp-shows&refreshLibrary=false', {});
+  const libraries = await ok('GET', '/ReleasePicker/Upload/Libraries');
+  const films = libraries.find(l => l.name === 'Films');
+  assert(films.locations[0].writable);
+  const request = (files, extra = {}) => ({ LibraryId: films.id, Location: '/tmp/rp-films', Title: 'Some: Film/..', Year: 2020,
+    Provider: 'Tmdb', ProviderId: '42', Files: files, ...extra });
+  const file = (name, size = 10) => ({ Name: name, Size: size });
+  const plan = await ok('POST', '/ReleasePicker/Upload/Plan', request([file('a.mkv'), file('a.French.forced.srt')]));
+  assert.deepStrictEqual(plan.files.map(f => f.path), [
+    '/tmp/rp-films/Some - Film (2020)/Some - Film (2020).mkv',
+    '/tmp/rp-films/Some - Film (2020)/Some - Film (2020).fr.forced.srt']);
+  for (const bad of [request([file('a.exe')]), request([file('a.mkv'), file('b.mkv')]), request([file('a.mkv')], { Location: '/tmp' }),
+    request([file('a.mkv')], { Title: '../..' }), request([file('a.mkv', 0)])]) {
+    assert.strictEqual((await call('POST', '/ReleasePicker/Upload/Plan', bad)).status, 400);
+  }
+
+  // A cancelled upload leaves nothing behind.
+  const dropped = await ok('POST', '/ReleasePicker/Upload/Start', request([file('a.mkv')]));
+  await ok('DELETE', `/ReleasePicker/Upload/${dropped.id}`);
+  assert.strictEqual((await call('POST', `/ReleasePicker/Upload/${dropped.id}/Finish`)).status, 404);
+
+  // Through the page: a film with a subtitle, large enough to go in two pieces.
+  await page.route('**/Items/RemoteSearch/Movie', route => route.fulfill({ contentType: 'application/json',
+    body: JSON.stringify([{ Name: 'Upload Test', ProductionYear: 2021, ProviderIds: { Tmdb: '99' } }]) }));
+  const video = Buffer.alloc(9 * 1024 * 1024, 7);
+  const choose = async () => {
+    await page.evaluate(() => { location.hash = '#/configurationpage?name=Release%20Picker'; });
+    await page.reload();
+    await ui.locator('.rp-up-library').selectOption({ label: 'Films' });
+    await ui.locator('.rp-up-term').fill('Upload Test');
+    await ui.locator('.rp-up-term').press('Enter');
+    await ui.locator('.rp-up-select').click();
+    await ui.locator('.rp-up-input').setInputFiles([
+      { name: 'upload.test.mkv', mimeType: 'video/x-matroska', buffer: video },
+      { name: 'upload.test.en.srt', mimeType: 'text/plain', buffer: Buffer.from('1\n00:00:01,000 --> 00:00:02,000\nHi\n') }]);
+  };
+  await choose();
+  await ui.getByText('/tmp/rp-films/Upload Test (2021)/Upload Test (2021).mkv').waitFor();
+  await page.screenshot({ path: 'preview/8-upload.png', fullPage: true });
+  await ui.locator('.rp-up-go').click();
+  await ui.getByText('Uploaded.', { exact: false }).waitFor({ timeout: 60000 });
+  await ui.locator('.rp-up-open').waitFor({ timeout: 200000 });
+  const again = await call('POST', '/ReleasePicker/Upload/Plan', request([file('x.mkv')], { Title: 'Upload Test', Year: 2021, ProviderId: '99' }));
+  assert.strictEqual(again.status, 409, 'an existing file is never replaced');
+
+  // TV: pieces at a wrong offset are answered with the right one, and the names follow the episode.
+  const shows = libraries.find(l => l.name === 'Shows');
+  const body = { LibraryId: shows.id, Location: '/tmp/rp-shows', Title: 'Show', Year: 2019, Files: [{ Name: 'x.mkv', Size: 4, Season: 1, Episode: 2 }] };
+  const session = await ok('POST', '/ReleasePicker/Upload/Start', body);
+  assert.strictEqual(session.files[0].path, '/tmp/rp-shows/Show (2019)/Season 01/Show S01E02.mkv');
+  const put = async (offset, bytes) => (await fetch(`${base}/ReleasePicker/Upload/${session.id}/0?offset=${offset}`, {
+    method: 'PUT', headers: { authorization: `${client}, Token="${token}"`, 'content-type': 'application/octet-stream' }, body: Buffer.from(bytes) }));
+  assert.strictEqual((await (await put(0, 'ab')).json()).received, 2);
+  assert.strictEqual((await (await put(0, 'ab')).json()).received, 2);
+  assert.strictEqual((await put(2, 'cdEXTRA')).status, 400);
+  assert.strictEqual((await call('POST', `/ReleasePicker/Upload/${session.id}/Finish`)).status, 409, 'incomplete');
+  const resumed = await ok('POST', '/ReleasePicker/Upload/Start', body);
+  assert.strictEqual(resumed.id, session.id);
+  assert.strictEqual(resumed.files[0].received, 2);
+  assert.strictEqual((await (await put(2, 'cd')).json()).received, 4);
+  await ok('POST', `/ReleasePicker/Upload/${session.id}/Finish`);
+  await page.unroute('**/Items/RemoteSearch/Movie');
 }
 
 // Screenshots of the real Jellyfin UI, with made-up search and release data.
@@ -273,6 +340,8 @@ async function preview(page, ui) {
     await ui.locator('.rp-url').waitFor();
     // A full load straight onto the page must render it too.
     await page.reload();
+    // Typing before the saved settings arrive would be overwritten by them.
+    await page.waitForLoadState('networkidle');
 
     await ui.locator('.rp-url').fill('http://127.0.0.1:7878');
     await ui.locator('.rp-key').fill('wrongkey');
@@ -281,7 +350,7 @@ async function preview(page, ui) {
     await ui.locator('.rp-key').fill('testkey');
     await ui.locator('.rp-connect').click();
     await ui.getByText('Connected.').waitFor();
-    await ui.locator('.rp-version').getByText('v1.25.3', { exact: true }).waitFor();
+    await ui.locator('.rp-version').getByText('v1.26.0', { exact: true }).waitFor();
     const beforeSave = await ok('GET', `/Plugins/${pluginId}/Configuration`);
     assert(!beforeSave.ApiKey, 'testing the connection must leave the saved configuration alone');
     await ui.locator('.rp-save').click();
@@ -312,6 +381,7 @@ async function preview(page, ui) {
     await searchPage(page);
     await requestsPage(page);
     await preview(page, ui);
+    await upload(page, ui);
   } catch (e) {
     console.log('URL', page.url(), 'ERRORS', errors);
     console.log(await page.evaluate(() => ({
@@ -329,6 +399,7 @@ async function preview(page, ui) {
   token = '';
   token = (await ok('POST', '/Users/AuthenticateByName', { Username: 'viewer', Pw: user.password })).AccessToken;
   assert.strictEqual((await call('GET', '/ReleasePicker/Search?term=x')).status, 403, 'non-admins must be refused');
+  assert.strictEqual((await call('GET', '/ReleasePicker/Upload/Libraries')).status, 403, 'non-admins cannot upload');
 
   const log = await (await fetch('http://127.0.0.1:7878/_log')).json();
   const added = log.filter(e => e.route === 'POST movie');

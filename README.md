@@ -27,6 +27,16 @@ The picker follows the submitted release and offers a fresh list when the downlo
 ## Requests page
 **Requests** (**Demandes** in French) in Jellyfin's main menu shows history and lists the movies picked through this plugin and their state: waiting, queued, downloading, importing, downloaded or needs attention. They are tracked by a `release-picker` tag in Radarr, so movies added before 1.2.0 appear once you open **Choose release** on them again.
 
+## Upload your own files
+The settings page has an **Upload** section: pick a films or TV shows library, find the title, choose the video (and subtitle) files, check the destination paths and press **Upload**.
+
+```
+<library>/Title (2024)/Title (2024).mkv
+<library>/Show (2020)/Season 01/Show S01E02.mkv
+```
+
+Subtitles keep their language from the file name (`film.fr.srt`). Files are sent in 8 MB pieces and written under a temporary name until complete, so proxy size limits do not apply and an interrupted upload resumes: keep the page open and press **Upload** again, or later pick the same title and files. An existing file is never replaced. Jellyfin needs write access to the library folder (with Docker, not a `:ro` mount). Radarr and Sonarr are not told about uploaded files. A temporary `.rpupload` file left by a closed page or a server restart can be deleted by hand.
+
 ## API
 Admin only. `GET /ReleasePicker/Search?term=<title>` (`q` and `query` also work).
 
@@ -35,7 +45,7 @@ Radarr imports the file; Jellyfin must see the same folder. In Radarr, add **Set
 
 ## Good to know
 - Movies are added **unmonitored**, so Radarr never picks or upgrades a release on its own.
-- Movies only, no series. No requests from non-admin users.
+- No requests from non-admin users.
 - The Radarr API key is stored in Jellyfin's plugin configuration.
 
 ## Use
